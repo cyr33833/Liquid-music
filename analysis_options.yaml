@@ -1,0 +1,11 @@
+include: lint_options.yaml
+
+analyzer:
+  exclude:
+    - build/**
+    - references/**
+    - packages/**
+    - lib/**/generated/**
+    - lib/src/rust/**
+    - android/**
+    - windows/**

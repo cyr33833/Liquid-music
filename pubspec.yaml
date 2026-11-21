@@ -1,0 +1,25 @@
+name: liquid_player
+description: High-quality cross-platform local lossless music player with Liquid Glass UI and Rust lofty core.
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: '>=3.10.0 <4.0.0'
+
+dependencies:
+  collection: ^1.19.1
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^2.6.1
+  flutter_rust_bridge: 2.13.0
+  path: ^1.9.1
+  rust_core:
+    path: packages/rust_core
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
