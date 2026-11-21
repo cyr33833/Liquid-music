@@ -104,6 +104,7 @@ class AppUiState {
     this.activeTrackIndex = 0,
     this.isPlaying = true,
     this.lyricsDisplayMode = LyricsDisplayMode.bilingual,
+    this.customSeedColorOverride,
   });
 
   final LiquidGlassMode glassMode;
@@ -115,11 +116,12 @@ class AppUiState {
   final int activeTrackIndex;
   final bool isPlaying;
   final LyricsDisplayMode lyricsDisplayMode;
+  final Color? customSeedColorOverride;
 
   DemoTrackSpec get activeTrack =>
       kDemoLosslessTracks[activeTrackIndex % kDemoLosslessTracks.length];
 
-  Color get seedColor => activeTrack.seedColor;
+  Color get seedColor => customSeedColorOverride ?? activeTrack.seedColor;
 
   ColorScheme schemeFor(Brightness brightness) => seededColorScheme(
     seedColor: seedColor,
@@ -138,6 +140,8 @@ class AppUiState {
     int? activeTrackIndex,
     bool? isPlaying,
     LyricsDisplayMode? lyricsDisplayMode,
+    Color? customSeedColorOverride,
+    bool clearCustomSeed = false,
   }) {
     return AppUiState(
       glassMode: glassMode ?? this.glassMode,
@@ -149,6 +153,9 @@ class AppUiState {
       activeTrackIndex: activeTrackIndex ?? this.activeTrackIndex,
       isPlaying: isPlaying ?? this.isPlaying,
       lyricsDisplayMode: lyricsDisplayMode ?? this.lyricsDisplayMode,
+      customSeedColorOverride: clearCustomSeed
+          ? null
+          : (customSeedColorOverride ?? this.customSeedColorOverride),
     );
   }
 }
@@ -185,7 +192,12 @@ class AppUiNotifier extends Notifier<AppUiState> {
     state = state.copyWith(
       activeTrackIndex: index % kDemoLosslessTracks.length,
       isPlaying: true,
+      clearCustomSeed: true,
     );
+  }
+
+  void setCustomSeedColor(Color color) {
+    state = state.copyWith(customSeedColorOverride: color);
   }
 
   void nextTrack() {
