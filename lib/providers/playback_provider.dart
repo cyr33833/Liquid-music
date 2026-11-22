@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:rust_core/rust_core.dart';
 
 import '../core/audio/audio_engine.dart';
 import '../models/track.dart';
@@ -20,6 +21,127 @@ enum RepeatMode {
   };
 }
 
+/// Pure-Dart LRC fallback parser used only when FFI is not initialized in pure
+/// UI widget tests; delegates to Rust `parseLrcDocument` whenever `RustLib` is initialized.
+ParsedLyricsDocument parseLyricsSafe(String? rawLrc) {
+  final content = rawLrc?.trim() ?? '';
+  if (content.isEmpty) {
+    return const ParsedLyricsDocument(
+      isSynced: false,
+      isBilingual: false,
+      offsetMs: 0,
+      headers: [],
+      lines: [],
+    );
+  }
+  if (isRustCoreInitialized) {
+    return parseLrcDocument(rawLrc: content);
+  }
+
+  final lineRegex = RegExp(r'^\[(\d{2}):(\d{2})[.:](\d{2,3})\](.*)$');
+  final rawEntries = <({int ts, String tag, String text})>[];
+  for (final rawLine in content.split('\n')) {
+    final trimmed = rawLine.trim();
+    final match = lineRegex.firstMatch(trimmed);
+    if (match != null) {
+      final min = int.tryParse(match.group(1)!) ?? 0;
+      final sec = int.tryParse(match.group(2)!) ?? 0;
+      final fracStr = match.group(3)!;
+      final frac = int.tryParse(fracStr) ?? 0;
+      final ms = fracStr.length == 2 ? frac * 10 : frac;
+      final ts = min * 60000 + sec * 1000 + ms;
+      rawEntries.add((
+        ts: ts,
+        tag: '[${match.group(1)}:${match.group(2)}.${match.group(3)}]',
+        text: match.group(4)!.trim(),
+      ));
+    }
+  }
+
+  if (rawEntries.isEmpty) {
+    final plain = content
+        .split('\n')
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    return ParsedLyricsDocument(
+      isSynced: false,
+      isBilingual: false,
+      offsetMs: 0,
+      headers: const [],
+      lines: [
+        for (var i = 0; i < plain.length; i++)
+          ParsedLyricLine(
+            timestampMs: BigInt.from(i * 3000),
+            rawTimestampTag: '',
+            originalText: plain[i],
+          ),
+      ],
+    );
+  }
+
+  final merged = <ParsedLyricLine>[];
+  var isBilingual = false;
+  for (final entry in rawEntries) {
+    if (merged.isNotEmpty &&
+        merged.last.timestampMs.toInt() == entry.ts &&
+        merged.last.translatedText == null &&
+        entry.text.isNotEmpty &&
+        merged.last.originalText != entry.text) {
+      final prev = merged.removeLast();
+      merged.add(
+        ParsedLyricLine(
+          timestampMs: prev.timestampMs,
+          rawTimestampTag: prev.rawTimestampTag,
+          originalText: prev.originalText,
+          translatedText: entry.text,
+        ),
+      );
+      isBilingual = true;
+    } else {
+      merged.add(
+        ParsedLyricLine(
+          timestampMs: BigInt.from(entry.ts),
+          rawTimestampTag: entry.tag,
+          originalText: entry.text,
+        ),
+      );
+    }
+  }
+
+  return ParsedLyricsDocument(
+    isSynced: true,
+    isBilingual: isBilingual,
+    offsetMs: 0,
+    headers: const [],
+    lines: merged,
+  );
+}
+
+int findActiveLyricIndexSafe(
+  ParsedLyricsDocument doc,
+  int positionMs,
+) {
+  if (doc.lines.isEmpty) return -1;
+  if (isRustCoreInitialized) {
+    return findActiveLyricIndex(
+      lines: doc.lines,
+      positionMs: BigInt.from(positionMs.clamp(0, 1 << 30)),
+      offsetMs: doc.offsetMs,
+    );
+  }
+  final adjusted = (positionMs + doc.offsetMs).clamp(0, 1 << 30);
+  var active = -1;
+  for (var i = 0; i < doc.lines.length; i++) {
+    if (doc.lines[i].timestampMs.toInt() <= adjusted) {
+      active = i;
+    } else {
+      break;
+    }
+  }
+  return active;
+}
+
 @immutable
 class PlaybackState {
   const PlaybackState({
@@ -32,6 +154,10 @@ class PlaybackState {
     this.speed = 1.0,
     this.repeatMode = RepeatMode.all,
     this.isShuffle = false,
+    this.gaplessEnabled = true,
+    this.crossfadeSeconds = 0,
+    this.sleepTimerRemainingSeconds,
+    this.sleepStopAfterCurrentTrack = false,
     this.backendName = 'Rust Symphonia / WASAPI',
     this.lastError,
   });
@@ -45,6 +171,10 @@ class PlaybackState {
   final double speed;
   final RepeatMode repeatMode;
   final bool isShuffle;
+  final bool gaplessEnabled;
+  final int crossfadeSeconds;
+  final int? sleepTimerRemainingSeconds;
+  final bool sleepStopAfterCurrentTrack;
   final String backendName;
   final String? lastError;
 
@@ -71,8 +201,12 @@ class PlaybackState {
     return TrackModel.formatMilliseconds(total);
   }
 
-  /// Parses the current active bilingual lyric pair `(original, translation)`
-  /// for the current playback position `[positionMs]`.
+  ParsedLyricsDocument get parsedLyrics =>
+      parseLyricsSafe(currentTrack?.embeddedLyrics);
+
+  int get activeLyricIndex =>
+      findActiveLyricIndexSafe(parsedLyrics, positionMs);
+
   ({String original, String translation}) get currentLyricPair {
     final track = currentTrack;
     if (track == null) {
@@ -81,28 +215,19 @@ class PlaybackState {
         translation: 'Liquid Glass Audio Engine Ready',
       );
     }
-    final raw = track.embeddedLyrics;
-    if (raw == null || raw.trim().isEmpty) {
+    final doc = parsedLyrics;
+    if (doc.lines.isEmpty) {
       return (
         original: '${track.title} — ${track.artist}',
         translation: '${track.album} · ${track.formatBadge}',
       );
     }
-    final lines = raw
-        .split('\n')
-        .map((l) => l.trim())
-        .where((l) => l.isNotEmpty)
-        .toList();
-    if (lines.isEmpty) {
-      return (
-        original: track.title,
-        translation: track.artist,
-      );
-    }
-    if (lines.length == 1) {
-      return (original: lines.first, translation: track.album);
-    }
-    return (original: lines[0], translation: lines[1]);
+    final activeIdx = activeLyricIndex.clamp(0, doc.lines.length - 1);
+    final activeLine = doc.lines[activeIdx];
+    return (
+      original: activeLine.originalText,
+      translation: activeLine.translatedText ?? track.album,
+    );
   }
 
   PlaybackState copyWith({
@@ -115,6 +240,11 @@ class PlaybackState {
     double? speed,
     RepeatMode? repeatMode,
     bool? isShuffle,
+    bool? gaplessEnabled,
+    int? crossfadeSeconds,
+    int? sleepTimerRemainingSeconds,
+    bool clearSleepTimer = false,
+    bool? sleepStopAfterCurrentTrack,
     String? backendName,
     String? lastError,
     bool clearError = false,
@@ -129,6 +259,13 @@ class PlaybackState {
       speed: speed ?? this.speed,
       repeatMode: repeatMode ?? this.repeatMode,
       isShuffle: isShuffle ?? this.isShuffle,
+      gaplessEnabled: gaplessEnabled ?? this.gaplessEnabled,
+      crossfadeSeconds: crossfadeSeconds ?? this.crossfadeSeconds,
+      sleepTimerRemainingSeconds: clearSleepTimer
+          ? null
+          : (sleepTimerRemainingSeconds ?? this.sleepTimerRemainingSeconds),
+      sleepStopAfterCurrentTrack:
+          sleepStopAfterCurrentTrack ?? this.sleepStopAfterCurrentTrack,
       backendName: backendName ?? this.backendName,
       lastError: clearError ? null : (lastError ?? this.lastError),
     );
@@ -191,6 +328,92 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     ref.read(appUiProvider.notifier).setCustomSeedColor(nextTrack.seedColor);
   }
 
+  /// Drag-and-drop queue reordering that keeps `currentIndex` tracking the
+  /// currently playing song.
+  void reorderQueue(int oldIndex, int newIndex) {
+    final list = List<TrackModel>.of(state.queue);
+    if (oldIndex < 0 || oldIndex >= list.length) return;
+    var targetIndex = newIndex;
+    if (oldIndex < targetIndex) {
+      targetIndex -= 1;
+    }
+    targetIndex = targetIndex.clamp(0, list.length - 1);
+    if (oldIndex == targetIndex) return;
+
+    final currentTrackId = state.currentTrack?.id;
+    final moved = list.removeAt(oldIndex);
+    list.insert(targetIndex, moved);
+
+    final updatedCurrentIndex = currentTrackId == null
+        ? 0
+        : list.indexWhere((t) => t.id == currentTrackId).clamp(0, list.length - 1);
+
+    state = state.copyWith(
+      queue: list,
+      currentIndex: updatedCurrentIndex,
+    );
+  }
+
+  void insertPlayNext(TrackModel track) {
+    final list = List<TrackModel>.of(state.queue);
+    if (list.isEmpty) {
+      state = state.copyWith(queue: <TrackModel>[track], currentIndex: 0);
+      return;
+    }
+    final insertAt = (state.currentIndex + 1).clamp(0, list.length);
+    list.insert(insertAt, track);
+    state = state.copyWith(queue: list);
+  }
+
+  void addToQueue(TrackModel track) {
+    final list = List<TrackModel>.of(state.queue)..add(track);
+    state = state.copyWith(queue: list);
+  }
+
+  void removeFromQueueAt(int index) {
+    final list = List<TrackModel>.of(state.queue);
+    if (index < 0 || index >= list.length || list.length <= 1) return;
+    final currentId = state.currentTrack?.id;
+    list.removeAt(index);
+    var nextIndex = currentId == null
+        ? 0
+        : list.indexWhere((t) => t.id == currentId);
+    if (nextIndex < 0) {
+      nextIndex = index.clamp(0, list.length - 1);
+    }
+    state = state.copyWith(
+      queue: list,
+      currentIndex: nextIndex,
+    );
+  }
+
+  void setGaplessEnabled(bool enabled) {
+    state = state.copyWith(gaplessEnabled: enabled);
+  }
+
+  void setCrossfadeSeconds(int seconds) {
+    state = state.copyWith(crossfadeSeconds: seconds.clamp(0, 12));
+  }
+
+  void setSleepTimerMinutes(int? minutes, {bool stopAfterCurrent = false}) {
+    if (minutes == null && !stopAfterCurrent) {
+      cancelSleepTimer();
+      return;
+    }
+    state = state.copyWith(
+      sleepTimerRemainingSeconds: minutes != null ? minutes * 60 : null,
+      clearSleepTimer: minutes == null,
+      sleepStopAfterCurrentTrack: stopAfterCurrent,
+    );
+  }
+
+  void cancelSleepTimer() {
+    state = state.copyWith(
+      clearSleepTimer: true,
+      sleepStopAfterCurrentTrack: false,
+    );
+  }
+
   Future<void> playTrack(
     TrackModel track, {
     List<TrackModel>? newQueue,
@@ -201,9 +424,8 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     final effectiveQueue = index >= 0 ? queue : <TrackModel>[track, ...queue];
     if (index < 0) index = 0;
 
-    // Dynamically update global theme seed color from the track's album cover seed!
     ref.read(appUiProvider.notifier).setCustomSeedColor(track.seedColor);
-    ref.read(libraryDatabaseProvider).recordPlayback(track.id);
+    ref.read(libraryProvider.notifier).notifyPlaybackRecorded(track.id);
 
     try {
       final snap = await _engine.loadAndPlay(track);
@@ -313,6 +535,15 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
   Future<void> refreshSnapshot() async {
     final snap = await _engine.getSnapshot();
     if (snap.isCompleted) {
+      if (state.sleepStopAfterCurrentTrack) {
+        _stopPollTimer();
+        await _engine.pause();
+        state = state.copyWith(
+          isPlaying: false,
+          sleepStopAfterCurrentTrack: false,
+        );
+        return;
+      }
       if (state.repeatMode == RepeatMode.one && state.currentTrack != null) {
         await playTrack(state.currentTrack!);
         return;

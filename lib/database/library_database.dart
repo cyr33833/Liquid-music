@@ -4,30 +4,28 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:rust_core/rust_core.dart';
 
+import '../models/library_views.dart';
 import '../models/track.dart';
 
 /// Crash-safe local library database with atomic temp-file write-back,
-/// incremental upsert preserving user favorites/stats, and full-text search.
+/// incremental upsert preserving user favorites/stats, custom playlists,
+/// multi-dimensional aggregations (albums, artists, genres, folders),
+/// listening statistics, and full-text search.
 class LibraryDatabase {
   LibraryDatabase({String? storageDirPath})
       : _storageDirPath = storageDirPath;
 
   final String? _storageDirPath;
   final Map<String, TrackModel> _tracksById = <String, TrackModel>{};
+  final Map<String, PlaylistModel> _playlistsById = <String, PlaylistModel>{};
   final List<String> _scanDirectories = <String>[];
 
-  List<TrackModel> get allTracks {
-    final list = _tracksById.values.toList();
-    list.sort((a, b) {
-      final artistCmp = a.artist.toLowerCase().compareTo(b.artist.toLowerCase());
-      if (artistCmp != 0) return artistCmp;
-      final albumCmp = a.album.toLowerCase().compareTo(b.album.toLowerCase());
-      if (albumCmp != 0) return albumCmp;
-      final trackA = a.trackNumber ?? 999;
-      final trackB = b.trackNumber ?? 999;
-      if (trackA != trackB) return trackA.compareTo(trackB);
-      return a.title.toLowerCase().compareTo(b.title.toLowerCase());
-    });
+  List<TrackModel> get allTracks =>
+      sortTracks(_tracksById.values.toList(), TrackSortOption.artistAndAlbum);
+
+  List<PlaylistModel> get allPlaylists {
+    final list = _playlistsById.values.toList();
+    list.sort((a, b) => a.createdAtMs.compareTo(b.createdAtMs));
     return list;
   }
 
@@ -35,15 +33,330 @@ class LibraryDatabase {
 
   TrackModel? getById(String id) => _tracksById[id];
 
-  List<TrackModel> search(String query) {
+  static List<TrackModel> sortTracks(
+    List<TrackModel> input,
+    TrackSortOption option,
+  ) {
+    final list = List<TrackModel>.of(input);
+    switch (option) {
+      case TrackSortOption.artistAndAlbum:
+        list.sort((a, b) {
+          final artistCmp =
+              a.artist.toLowerCase().compareTo(b.artist.toLowerCase());
+          if (artistCmp != 0) return artistCmp;
+          final albumCmp =
+              a.album.toLowerCase().compareTo(b.album.toLowerCase());
+          if (albumCmp != 0) return albumCmp;
+          final trackA = a.trackNumber ?? 999;
+          final trackB = b.trackNumber ?? 999;
+          if (trackA != trackB) return trackA.compareTo(trackB);
+          return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+        });
+      case TrackSortOption.title:
+        list.sort(
+          (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
+        );
+      case TrackSortOption.durationDesc:
+        list.sort((a, b) => b.durationMs.compareTo(a.durationMs));
+      case TrackSortOption.formatQuality:
+        list.sort((a, b) {
+          if (a.isLossless != b.isLossless) {
+            return a.isLossless ? -1 : 1;
+          }
+          final srA = a.sampleRate ?? 0;
+          final srB = b.sampleRate ?? 0;
+          if (srA != srB) return srB.compareTo(srA);
+          return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+        });
+    }
+    return list;
+  }
+
+  List<TrackModel> search(
+    String query, {
+    TrackSortOption sortOption = TrackSortOption.artistAndAlbum,
+  }) {
     final normalized = query.trim().toLowerCase();
-    if (normalized.isEmpty) return allTracks;
-    return allTracks.where((track) {
+    final sorted = sortTracks(_tracksById.values.toList(), sortOption);
+    if (normalized.isEmpty) return sorted;
+    return sorted.where((track) {
       return track.title.toLowerCase().contains(normalized) ||
           track.artist.toLowerCase().contains(normalized) ||
           track.album.toLowerCase().contains(normalized) ||
+          (track.genre?.toLowerCase().contains(normalized) ?? false) ||
+          track.parentDir.toLowerCase().contains(normalized) ||
           (track.embeddedLyrics?.toLowerCase().contains(normalized) ?? false);
     }).toList();
+  }
+
+  List<TrackModel> get favoriteTracks =>
+      allTracks.where((t) => t.isFavorite).toList();
+
+  List<TrackModel> get recentlyPlayedTracks {
+    final played = _tracksById.values
+        .where((t) => t.lastPlayedMs != null && t.lastPlayedMs! > 0)
+        .toList();
+    played.sort((a, b) => (b.lastPlayedMs ?? 0).compareTo(a.lastPlayedMs ?? 0));
+    return played;
+  }
+
+  List<AlbumSummary> buildAlbumSummaries() {
+    final grouped = <String, List<TrackModel>>{};
+    for (final track in allTracks) {
+      final key =
+          '${track.album.trim().toLowerCase()}::${(track.albumArtist ?? track.artist).trim().toLowerCase()}';
+      grouped.putIfAbsent(key, () => <TrackModel>[]).add(track);
+    }
+
+    final summaries = <AlbumSummary>[];
+    for (final entry in grouped.entries) {
+      final tracks = entry.value;
+      final first = tracks.first;
+      final artTrack = tracks
+          .where((t) => t.artworkCachePath != null)
+          .firstOrNull;
+      summaries.add(
+        AlbumSummary(
+          id: entry.key,
+          title: first.album,
+          artist: first.albumArtist ?? first.artist,
+          year: first.year,
+          tracks: tracks,
+          seedColorArgb: (artTrack ?? first).seedColorArgb,
+          artworkCachePath: artTrack?.artworkCachePath,
+        ),
+      );
+    }
+    summaries.sort(
+      (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
+    );
+    return summaries;
+  }
+
+  List<ArtistSummary> buildArtistSummaries() {
+    final grouped = <String, List<TrackModel>>{};
+    final displayNames = <String, String>{};
+
+    for (final track in allTracks) {
+      final artistNames = ArtistSummary.splitArtistNames(track.artist);
+      for (final rawName in artistNames) {
+        final key = rawName.toLowerCase();
+        displayNames.putIfAbsent(key, () => rawName);
+        grouped.putIfAbsent(key, () => <TrackModel>[]).add(track);
+      }
+    }
+
+    final summaries = <ArtistSummary>[];
+    for (final entry in grouped.entries) {
+      final tracks = entry.value;
+      final albums = tracks
+          .map((t) => t.album.toLowerCase())
+          .toSet()
+          .length;
+      summaries.add(
+        ArtistSummary(
+          name: displayNames[entry.key] ?? entry.key,
+          tracks: tracks,
+          albumCount: albums,
+          seedColorArgb: tracks.first.seedColorArgb,
+        ),
+      );
+    }
+    summaries.sort(
+      (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+    );
+    return summaries;
+  }
+
+  List<GenreSummary> buildGenreSummaries() {
+    final grouped = <String, List<TrackModel>>{};
+    for (final track in allTracks) {
+      final genreName = (track.genre != null && track.genre!.trim().isNotEmpty)
+          ? track.genre!.trim()
+          : '未分类流派 (Unspecified)';
+      grouped.putIfAbsent(genreName, () => <TrackModel>[]).add(track);
+    }
+
+    final summaries = grouped.entries.map((e) {
+      return GenreSummary(
+        name: e.key,
+        tracks: e.value,
+        seedColorArgb: e.value.first.seedColorArgb,
+      );
+    }).toList();
+    summaries.sort((a, b) => b.trackCount.compareTo(a.trackCount));
+    return summaries;
+  }
+
+  List<FolderSummary> buildFolderSummaries() {
+    final grouped = <String, List<TrackModel>>{};
+    for (final track in allTracks) {
+      final folder = track.parentDir.isEmpty ? 'root' : track.parentDir;
+      grouped.putIfAbsent(folder, () => <TrackModel>[]).add(track);
+    }
+
+    final summaries = grouped.entries.map((e) {
+      return FolderSummary(
+        path: e.key,
+        folderName: FolderSummary.extractFolderName(e.key),
+        tracks: e.value,
+      );
+    }).toList();
+    summaries.sort(
+      (a, b) =>
+          a.folderName.toLowerCase().compareTo(b.folderName.toLowerCase()),
+    );
+    return summaries;
+  }
+
+  ListeningStatsSummary buildStatsSummary() {
+    final tracks = allTracks;
+    final totalTracks = tracks.length;
+    final losslessTracks = tracks.where((t) => t.isLossless).length;
+    var totalPlays = 0;
+    var totalDurationMs = 0;
+
+    final artistPlayCounts = <String, ({int plays, int tracks})>{};
+    final albumPlayCounts = <String, ({String artist, int plays})>{};
+
+    for (final track in tracks) {
+      totalPlays += track.playCount;
+      totalDurationMs += track.playCount * track.durationMs;
+
+      for (final artistName in ArtistSummary.splitArtistNames(track.artist)) {
+        final prev = artistPlayCounts[artistName] ?? (plays: 0, tracks: 0);
+        artistPlayCounts[artistName] = (
+          plays: prev.plays + track.playCount,
+          tracks: prev.tracks + 1,
+        );
+      }
+
+      final prevAlbum =
+          albumPlayCounts[track.album] ?? (artist: track.artist, plays: 0);
+      albumPlayCounts[track.album] = (
+        artist: prevAlbum.artist,
+        plays: prevAlbum.plays + track.playCount,
+      );
+    }
+
+    final topTracks = List<TrackModel>.of(tracks)
+      ..sort((a, b) {
+        final cmp = b.playCount.compareTo(a.playCount);
+        if (cmp != 0) return cmp;
+        return a.title.compareTo(b.title);
+      });
+
+    final topArtists = artistPlayCounts.entries
+        .map(
+          (e) => (
+            artist: e.key,
+            playCount: e.value.plays,
+            trackCount: e.value.tracks,
+          ),
+        )
+        .toList()
+      ..sort((a, b) {
+        final cmp = b.playCount.compareTo(a.playCount);
+        if (cmp != 0) return cmp;
+        return b.trackCount.compareTo(a.trackCount);
+      });
+
+    final topAlbums = albumPlayCounts.entries
+        .map(
+          (e) => (
+            album: e.key,
+            artist: e.value.artist,
+            playCount: e.value.plays,
+          ),
+        )
+        .toList()
+      ..sort((a, b) => b.playCount.compareTo(a.playCount));
+
+    return ListeningStatsSummary(
+      totalTracks: totalTracks,
+      losslessTracks: losslessTracks,
+      totalPlays: totalPlays,
+      totalListeningDurationMs: totalDurationMs,
+      topTracks: topTracks.take(8).toList(),
+      topArtists: topArtists.take(6).toList(),
+      topAlbums: topAlbums.take(6).toList(),
+    );
+  }
+
+  PlaylistModel createPlaylist(String name, {String description = ''}) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final id = 'pl_${now}_${_playlistsById.length}';
+    final playlist = PlaylistModel(
+      id: id,
+      name: name.trim().isEmpty ? '新歌单' : name.trim(),
+      description: description.trim(),
+      trackIds: const [],
+      createdAtMs: now,
+      updatedAtMs: now,
+    );
+    _playlistsById[id] = playlist;
+    return playlist;
+  }
+
+  void deletePlaylist(String playlistId) {
+    _playlistsById.remove(playlistId);
+  }
+
+  PlaylistModel? addTrackToPlaylist(String playlistId, String trackId) {
+    final existing = _playlistsById[playlistId];
+    if (existing == null) return null;
+    if (existing.trackIds.contains(trackId)) return existing;
+    final updated = existing.copyWith(
+      trackIds: <String>[...existing.trackIds, trackId],
+      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    _playlistsById[playlistId] = updated;
+    return updated;
+  }
+
+  PlaylistModel? removeTrackFromPlaylist(String playlistId, String trackId) {
+    final existing = _playlistsById[playlistId];
+    if (existing == null) return null;
+    final updatedIds = existing.trackIds.where((id) => id != trackId).toList();
+    final updated = existing.copyWith(
+      trackIds: updatedIds,
+      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    _playlistsById[playlistId] = updated;
+    return updated;
+  }
+
+  PlaylistModel? reorderPlaylistTracks(
+    String playlistId,
+    int oldIndex,
+    int newIndex,
+  ) {
+    final existing = _playlistsById[playlistId];
+    if (existing == null) return null;
+    final ids = List<String>.of(existing.trackIds);
+    if (oldIndex < 0 || oldIndex >= ids.length) return existing;
+    var targetIndex = newIndex;
+    if (oldIndex < targetIndex) {
+      targetIndex -= 1;
+    }
+    targetIndex = targetIndex.clamp(0, ids.length - 1);
+    final moved = ids.removeAt(oldIndex);
+    ids.insert(targetIndex, moved);
+    final updated = existing.copyWith(
+      trackIds: ids,
+      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    _playlistsById[playlistId] = updated;
+    return updated;
+  }
+
+  List<TrackModel> resolvePlaylistTracks(String playlistId) {
+    final pl = _playlistsById[playlistId];
+    if (pl == null) return const [];
+    return pl.trackIds
+        .map((id) => _tracksById[id])
+        .whereType<TrackModel>()
+        .toList();
   }
 
   void addScanDirectory(String dirPath) {
@@ -117,6 +430,15 @@ class LibraryDatabase {
           _tracksById[track.id] = track;
         }
       }
+
+      final playlistsJson = decoded['playlists'] as List<dynamic>? ?? const [];
+      _playlistsById.clear();
+      for (final item in playlistsJson) {
+        if (item is Map<String, dynamic>) {
+          final pl = PlaylistModel.fromJson(item);
+          _playlistsById[pl.id] = pl;
+        }
+      }
     } catch (_) {
       // Salvage strategy: corrupted cache file does not crash startup.
     }
@@ -129,9 +451,10 @@ class LibraryDatabase {
       await dbFile.parent.create(recursive: true);
       final tmpFile = File('${dbFile.path}.tmp');
       final payload = jsonEncode({
-        'version': 1,
+        'version': 2,
         'scanDirectories': _scanDirectories,
         'tracks': allTracks.map((t) => t.toJson()).toList(),
+        'playlists': allPlaylists.map((pl) => pl.toJson()).toList(),
       });
       await tmpFile.writeAsString(payload, flush: true);
       if (dbFile.existsSync()) {

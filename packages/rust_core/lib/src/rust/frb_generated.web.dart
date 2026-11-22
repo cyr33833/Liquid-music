@@ -6,6 +6,7 @@
 // Static analysis wrongly picks the IO variant, thus ignore this
 // ignore_for_file: argument_type_not_assignable
 
+import 'api/lyrics.dart';
 import 'api/player.dart';
 import 'api/scanner.dart';
 import 'api/system.dart';
@@ -41,7 +42,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double dco_decode_f_32(dynamic raw);
 
   @protected
+  int dco_decode_i_32(dynamic raw);
+
+  @protected
+  PlatformInt64 dco_decode_i_64(dynamic raw);
+
+  @protected
   List<String> dco_decode_list_String(dynamic raw);
+
+  @protected
+  List<LrcMetadataHeader> dco_decode_list_lrc_metadata_header(dynamic raw);
+
+  @protected
+  List<ParsedLyricLine> dco_decode_list_parsed_lyric_line(dynamic raw);
 
   @protected
   List<int> dco_decode_list_prim_u_8_loose(dynamic raw);
@@ -51,6 +64,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ScannedTrack> dco_decode_list_scanned_track(dynamic raw);
+
+  @protected
+  LrcMetadataHeader dco_decode_lrc_metadata_header(dynamic raw);
 
   @protected
   NativePlaybackSnapshot dco_decode_native_playback_snapshot(dynamic raw);
@@ -66,6 +82,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int? dco_decode_opt_box_autoadd_u_8(dynamic raw);
+
+  @protected
+  ParsedLyricLine dco_decode_parsed_lyric_line(dynamic raw);
+
+  @protected
+  ParsedLyricsDocument dco_decode_parsed_lyrics_document(dynamic raw);
 
   @protected
   RustCoreStatus dco_decode_rust_core_status(dynamic raw);
@@ -109,7 +131,23 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double sse_decode_f_32(SseDeserializer deserializer);
 
   @protected
+  int sse_decode_i_32(SseDeserializer deserializer);
+
+  @protected
+  PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
+
+  @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
+
+  @protected
+  List<LrcMetadataHeader> sse_decode_list_lrc_metadata_header(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ParsedLyricLine> sse_decode_list_parsed_lyric_line(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<int> sse_decode_list_prim_u_8_loose(SseDeserializer deserializer);
@@ -119,6 +157,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ScannedTrack> sse_decode_list_scanned_track(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LrcMetadataHeader sse_decode_lrc_metadata_header(
     SseDeserializer deserializer,
   );
 
@@ -142,6 +185,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int? sse_decode_opt_box_autoadd_u_8(SseDeserializer deserializer);
 
   @protected
+  ParsedLyricLine sse_decode_parsed_lyric_line(SseDeserializer deserializer);
+
+  @protected
+  ParsedLyricsDocument sse_decode_parsed_lyrics_document(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   RustCoreStatus sse_decode_rust_core_status(SseDeserializer deserializer);
 
   @protected
@@ -161,9 +212,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_decode_unit(SseDeserializer deserializer);
-
-  @protected
-  int sse_decode_i_32(SseDeserializer deserializer);
 
   @protected
   void sse_encode_String(String self, SseSerializer serializer);
@@ -187,7 +235,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_f_32(double self, SseSerializer serializer);
 
   @protected
+  void sse_encode_i_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_lrc_metadata_header(
+    List<LrcMetadataHeader> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_parsed_lyric_line(
+    List<ParsedLyricLine> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_prim_u_8_loose(List<int> self, SseSerializer serializer);
@@ -201,6 +267,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_scanned_track(
     List<ScannedTrack> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_lrc_metadata_header(
+    LrcMetadataHeader self,
     SseSerializer serializer,
   );
 
@@ -226,6 +298,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_box_autoadd_u_8(int? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_parsed_lyric_line(
+    ParsedLyricLine self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_parsed_lyrics_document(
+    ParsedLyricsDocument self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_rust_core_status(
     RustCoreStatus self,
     SseSerializer serializer,
@@ -248,9 +332,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_unit(void self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_i_32(int self, SseSerializer serializer);
 }
 
 // Section: wire_class

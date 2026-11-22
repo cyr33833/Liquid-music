@@ -18,6 +18,8 @@ import '../providers/library_provider.dart';
 import '../providers/playback_provider.dart';
 import '../providers/theme_provider.dart';
 import '../ui/ui.dart';
+import '../widgets/bilingual_lyrics_view.dart';
+import 'library_tab_views.dart';
 
 const List<NavigationDestinationSpec> kAppDestinations = [
   NavigationDestinationSpec(
@@ -122,6 +124,12 @@ class LiquidShowcaseScreen extends ConsumerWidget {
                   _DynamicAlbumPaletteSection(uiState: uiState),
                   const SizedBox(height: 20),
                   _SurfaceHierarchyAndBilingualSection(uiState: uiState),
+                  const SizedBox(height: 20),
+                  const LibraryExplorerSection(),
+                  const SizedBox(height: 20),
+                  const PlaylistsAndQueueSection(),
+                  const SizedBox(height: 20),
+                  const ListeningStatsSection(),
                   const SizedBox(height: 20),
                   const _LocalDirectoryScannerSection(),
                   const SizedBox(height: 20),
@@ -828,12 +836,6 @@ class _NowPlayingPreviewDialog extends ConsumerWidget {
     final seedColor = hasReal ? activeRealTrack.seedColor : uiState.seedColor;
     final artworkPath = hasReal ? activeRealTrack.artworkCachePath : null;
     final isPlaying = hasReal ? playbackState.isPlaying : uiState.isPlaying;
-    final originalLyric = hasReal
-        ? playbackState.currentLyricPair.original
-        : demoTrack.originalLyric;
-    final translatedLyric = hasReal
-        ? playbackState.currentLyricPair.translation
-        : demoTrack.translatedLyric;
 
     return ElevatedSurfaceTheme(
       child: Builder(
@@ -962,28 +964,44 @@ class _NowPlayingPreviewDialog extends ConsumerWidget {
                       ],
                       PrismCard(
                         corner: AppCorner.lg,
-                        padding: const EdgeInsets.all(14),
+                        padding: const EdgeInsets.all(12),
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Text(
-                              originalLyric,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTextStyle.body.of(
-                                elevatedContext,
-                                emphasized: true,
-                              ),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  '实时滚动双语歌词 (点击任意行跳转进度)',
+                                  style: AppTextStyle.caption1.of(
+                                    elevatedContext,
+                                    emphasized: true,
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                                ConnectedSegmentBar<LyricsDisplayMode>(
+                                  values: LyricsDisplayMode.values,
+                                  selected: uiState.lyricsDisplayMode,
+                                  labelBuilder: (m) => m.label,
+                                  onChanged: notifier.setLyricsDisplayMode,
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              translatedLyric,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTextStyle.subheadline.of(
-                                elevatedContext,
-                                color: colorScheme.onSurfaceVariant,
-                              ),
+                            const SizedBox(height: 8),
+                            BilingualLyricsView(
+                              document: hasReal
+                                  ? playbackState.parsedLyrics
+                                  : parseLyricsSafe(
+                                      '${demoTrack.originalLyric}\n${demoTrack.translatedLyric}',
+                                    ),
+                              activeIndex: hasReal
+                                  ? playbackState.activeLyricIndex.clamp(0, 999)
+                                  : 0,
+                              displayMode: uiState.lyricsDisplayMode,
+                              maxHeight: 160,
+                              onSeekToMs: (ms) {
+                                playbackNotifier.seekTo(ms);
+                              },
                             ),
                           ],
                         ),
