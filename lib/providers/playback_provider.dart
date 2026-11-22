@@ -21,8 +21,12 @@ enum RepeatMode {
   };
 }
 
-/// Pure-Dart LRC fallback parser used only when FFI is not initialized in pure
-/// UI widget tests; delegates to Rust `parseLrcDocument` whenever `RustLib` is initialized.
+String? _cachedRawLrcInput;
+ParsedLyricsDocument? _cachedParsedLyricsDoc;
+
+/// Memoized LRC parser that delegates to Rust `parseLrcDocument` whenever `RustLib`
+/// is initialized and caches the parsed document across 200 ms playback ticks
+/// to keep frame work well within the 120 Hz (8 ms) budget.
 ParsedLyricsDocument parseLyricsSafe(String? rawLrc) {
   final content = rawLrc?.trim() ?? '';
   if (content.isEmpty) {
@@ -34,8 +38,14 @@ ParsedLyricsDocument parseLyricsSafe(String? rawLrc) {
       lines: [],
     );
   }
+  if (content == _cachedRawLrcInput && _cachedParsedLyricsDoc != null) {
+    return _cachedParsedLyricsDoc!;
+  }
   if (isRustCoreInitialized) {
-    return parseLrcDocument(rawLrc: content);
+    final doc = parseLrcDocument(rawLrc: content);
+    _cachedRawLrcInput = content;
+    _cachedParsedLyricsDoc = doc;
+    return doc;
   }
 
   final lineRegex = RegExp(r'^\[(\d{2}):(\d{2})[.:](\d{2,3})\](.*)$');
@@ -118,25 +128,25 @@ ParsedLyricsDocument parseLyricsSafe(String? rawLrc) {
   );
 }
 
+/// O(log N) binary search over already-parsed [ParsedLyricsDocument.lines]
+/// avoiding per-tick FFI string vector re-serialization.
 int findActiveLyricIndexSafe(
   ParsedLyricsDocument doc,
   int positionMs,
 ) {
-  if (doc.lines.isEmpty) return -1;
-  if (isRustCoreInitialized) {
-    return findActiveLyricIndex(
-      lines: doc.lines,
-      positionMs: BigInt.from(positionMs.clamp(0, 1 << 30)),
-      offsetMs: doc.offsetMs,
-    );
-  }
+  final lines = doc.lines;
+  if (lines.isEmpty) return -1;
   final adjusted = (positionMs + doc.offsetMs).clamp(0, 1 << 30);
+  var low = 0;
+  var high = lines.length - 1;
   var active = -1;
-  for (var i = 0; i < doc.lines.length; i++) {
-    if (doc.lines[i].timestampMs.toInt() <= adjusted) {
-      active = i;
+  while (low <= high) {
+    final mid = (low + high) >> 1;
+    if (lines[mid].timestampMs.toInt() <= adjusted) {
+      active = mid;
+      low = mid + 1;
     } else {
-      break;
+      high = mid - 1;
     }
   }
   return active;
