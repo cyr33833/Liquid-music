@@ -532,6 +532,36 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     state = state.copyWith(isShuffle: !state.isShuffle);
   }
 
+  /// Refreshes a track inside the active playback queue after atomic FLAC
+  /// metadata/cover/bilingual lyrics injection so lyrics and theme seed color
+  /// update immediately in the UI.
+  void refreshTrackInQueue(TrackModel updatedTrack) {
+    if (state.queue.isEmpty) {
+      return;
+    }
+    var changed = false;
+    final updatedQueue = state.queue.map((t) {
+      if (t.id == updatedTrack.id || t.filePath == updatedTrack.filePath) {
+        changed = true;
+        return updatedTrack;
+      }
+      return t;
+    }).toList();
+
+    if (!changed) {
+      return;
+    }
+    state = state.copyWith(queue: updatedQueue);
+    final active = state.currentTrack;
+    if (active != null &&
+        (active.id == updatedTrack.id ||
+            active.filePath == updatedTrack.filePath)) {
+      ref
+          .read(appUiProvider.notifier)
+          .setCustomSeedColor(updatedTrack.seedColor);
+    }
+  }
+
   Future<void> refreshSnapshot() async {
     final snap = await _engine.getSnapshot();
     if (snap.isCompleted) {

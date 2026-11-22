@@ -7,6 +7,7 @@
 // ignore_for_file: argument_type_not_assignable
 
 import 'api/lyrics.dart';
+import 'api/metadata.dart';
 import 'api/player.dart';
 import 'api/scanner.dart';
 import 'api/system.dart';
@@ -30,6 +31,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool dco_decode_bool(dynamic raw);
 
   @protected
+  FlacWriteRequest dco_decode_box_autoadd_flac_write_request(dynamic raw);
+
+  @protected
   ScannedTrack dco_decode_box_autoadd_scanned_track(dynamic raw);
 
   @protected
@@ -40,6 +44,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   double dco_decode_f_32(dynamic raw);
+
+  @protected
+  FlacWriteRequest dco_decode_flac_write_request(dynamic raw);
+
+  @protected
+  FlacWriteResult dco_decode_flac_write_result(dynamic raw);
 
   @protected
   int dco_decode_i_32(dynamic raw);
@@ -84,6 +94,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int? dco_decode_opt_box_autoadd_u_8(dynamic raw);
 
   @protected
+  Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
+
+  @protected
   ParsedLyricLine dco_decode_parsed_lyric_line(dynamic raw);
 
   @protected
@@ -117,6 +130,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
+  FlacWriteRequest sse_decode_box_autoadd_flac_write_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ScannedTrack sse_decode_box_autoadd_scanned_track(
     SseDeserializer deserializer,
   );
@@ -129,6 +147,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   double sse_decode_f_32(SseDeserializer deserializer);
+
+  @protected
+  FlacWriteRequest sse_decode_flac_write_request(SseDeserializer deserializer);
+
+  @protected
+  FlacWriteResult sse_decode_flac_write_result(SseDeserializer deserializer);
 
   @protected
   int sse_decode_i_32(SseDeserializer deserializer);
@@ -185,6 +209,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int? sse_decode_opt_box_autoadd_u_8(SseDeserializer deserializer);
 
   @protected
+  Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
   ParsedLyricLine sse_decode_parsed_lyric_line(SseDeserializer deserializer);
 
   @protected
@@ -220,6 +247,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_flac_write_request(
+    FlacWriteRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_scanned_track(
     ScannedTrack self,
     SseSerializer serializer,
@@ -233,6 +266,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_f_32(double self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_flac_write_request(
+    FlacWriteRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_flac_write_result(
+    FlacWriteResult self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
@@ -296,6 +341,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_u_8(int? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_list_prim_u_8_strict(
+    Uint8List? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_parsed_lyric_line(

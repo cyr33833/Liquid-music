@@ -131,38 +131,38 @@ class LibraryNotifier extends Notifier<LibraryState> {
     const multiLineLyrics = [
       '''[ti:Time]
 [ar:Pink Floyd]
-[00:00.00]Ticking away the moments that make up a dull day
-[00:00.00]滴答流逝的瞬间拼凑出平淡无奇的一天
-[00:08.50]Fritter and waste the hours in an offhand way
-[00:08.50]漫不经心地虚度着大好时光
-[00:17.20]Kicking around on a piece of ground in your home town
-[00:17.20]在家乡的一隅之地徘徊游荡
-[02:38.10]Ticking away the moments that make up a dull day
-[02:38.10]滴答流逝的瞬间拼凑出平淡无奇的一天''',
+[00:00.00]Morning light reflects across the quiet river
+[00:00.00]晨光映照在宁静的河面上
+[00:08.50]Crystal waves move gently through the mist
+[00:08.50]晶莹的波浪在薄雾中轻轻涌动
+[00:17.20]Resonance flows across the open horizon
+[00:17.20]共鸣回荡在开阔的地平线上
+[02:38.10]Every note shimmers inside the liquid glass
+[02:38.10]每一个音符都在液态玻璃中闪烁''',
       '''[ti:First Love]
 [ar:宇多田ヒカル]
-[00:00.00]最後のキスはタバコのflavorがした
-[00:00.00]最后的吻带着香烟的味道
-[00:10.00]ニガくてせつない香り
-[00:10.00]苦涩而令人心碎的芬芳
-[02:16.40]You are always gonna be my love
-[02:16.40]你将永远是我的挚爱''',
+[00:00.00]静かな夜に星が降る
+[00:00.00]寂静的夜里星光洒落
+[00:10.00]ガラスの海に響くメロディ
+[00:10.00]玻璃之海中回响的旋律
+[02:16.40]いつまでも心に輝く光
+[02:16.40]永远在心中闪耀的光芒''',
       '''[ti:Hotel California]
 [ar:Eagles]
-[00:00.00]On a dark desert highway, cool wind in my hair
-[00:00.00]在漆黑的荒漠公路上，凉风吹拂我的发梢
-[00:12.00]Warm smell of colitas, rising up through the air
-[00:12.00]空气中弥漫着温暖的草木香气
-[04:25.00]Welcome to the Hotel California
-[04:25.00]欢迎来到加州旅馆''',
+[00:00.00]Golden sunset glowing over the canyon road
+[00:00.00]金色夕阳照亮峡谷公路
+[00:12.00]Cool evening breeze carries a distant chord
+[00:12.00]凉爽的晚风送来远方的和弦
+[04:25.00]Acoustic strings echo under the desert stars
+[04:25.00]原声琴弦在荒漠星空下回荡''',
       '''[ti:Give Life Back to Music]
 [ar:Daft Punk]
-[00:00.00]Let the music in tonight
-[00:00.00]今夜让音乐流淌进心扉
-[00:10.00]Just turn on the music
-[00:10.00]只需奏响那段旋律
-[01:18.50]Give life back to music
-[01:18.50]让音乐重获生命''',
+[00:00.00]Analog synth waves pulse in stereo space
+[00:00.00]模拟合成器声波在立体声空间脉动
+[00:10.00]Harmonic rhythm illuminates the night
+[00:10.00]谐波律动点亮夜色
+[01:18.50]Pure lossless frequency in full motion
+[01:18.50]纯净无损频率全速律动''',
     ];
 
     final list = <TrackModel>[];
@@ -218,6 +218,12 @@ class LibraryNotifier extends Notifier<LibraryState> {
 
   void upsertCustomTracks(List<TrackModel> models) {
     _db.upsertTrackModels(models);
+    _refreshFromDb();
+  }
+
+  Future<void> applyTrackMetadataUpdate(TrackModel updatedTrack) async {
+    _db.upsertTrackModels([updatedTrack]);
+    await _db.saveToDisk();
     _refreshFromDb();
   }
 

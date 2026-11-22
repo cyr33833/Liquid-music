@@ -16,15 +16,15 @@ void main() {
   group('Phase 3: Rust Bilingual LRC Parser & Active Line Alignment', () {
     test('Parses same-timestamp dual-line bilingual LRC and finds active line index', () {
       const sampleLrc = '''
-[ti:Time]
-[ar:Pink Floyd]
+[ti:Horizon]
+[ar:Liquid Studio]
 [offset:0]
-[00:12.34]Ticking away the moments that make up a dull day
-[00:12.34]滴答流逝的瞬间拼凑出平淡无奇的一天
-[00:18.50]Fritter and waste the hours in an offhand way
-[00:18.50]漫不经心地虚度着大好时光
-[00:25.00]Kicking around on a piece of ground in your home town
-[00:25.00]在家乡的一隅之地徘徊游荡
+[00:12.34]Morning light reflects across the quiet river
+[00:12.34]晨光映照在宁静的河面上
+[00:18.50]Crystal waves move gently through the mist
+[00:18.50]晶莹的波浪在薄雾中轻轻涌动
+[00:25.00]Resonance flows across the open horizon
+[00:25.00]共鸣回荡在开阔的地平线上
 ''';
 
       final doc = parseLrcDocument(rawLrc: sampleLrc);
@@ -33,11 +33,11 @@ void main() {
       expect(doc.lines.length, 3);
       expect(
         doc.lines[0].originalText,
-        'Ticking away the moments that make up a dull day',
+        'Morning light reflects across the quiet river',
       );
       expect(
         doc.lines[0].translatedText,
-        '滴答流逝的瞬间拼凑出平淡无奇的一天',
+        '晨光映照在宁静的河面上',
       );
       expect(doc.lines[1].timestampMs.toInt(), 18500);
 
@@ -52,9 +52,9 @@ void main() {
       );
       expect(
         formatted,
-        contains('[00:18.50]Fritter and waste the hours in an offhand way'),
+        contains('[00:18.50]Crystal waves move gently through the mist'),
       );
-      expect(formatted, contains('[00:18.50]漫不经心地虚度着大好时光'));
+      expect(formatted, contains('[00:18.50]晶莹的波浪在薄雾中轻轻涌动'));
     });
   });
 
@@ -161,10 +161,10 @@ void main() {
       'BilingualLyricsView renders Bilingual / Original / Translation modes and seeks on line tap',
       (tester) async {
         const rawLrc = '''
-[00:10.00]Here comes the sun
-[00:10.00]太阳升起来了
-[00:18.50]And I say it's all right
-[00:18.50]我说一切都会好起来
+[00:10.00]Morning light reflects across the quiet river
+[00:10.00]晨光映照在宁静的河面上
+[00:18.50]Crystal waves move gently through the mist
+[00:18.50]晶莹的波浪在薄雾中轻轻涌动
 ''';
         final doc = parseLyricsSafe(rawLrc);
         int? soughtTimestampMs;
@@ -184,13 +184,21 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Here comes the sun'), findsOneWidget);
-        expect(find.text('太阳升起来了'), findsOneWidget);
-        expect(find.text("And I say it's all right"), findsOneWidget);
-        expect(find.text('我说一切都会好起来'), findsOneWidget);
+        expect(
+          find.text('Morning light reflects across the quiet river'),
+          findsOneWidget,
+        );
+        expect(find.text('晨光映照在宁静的河面上'), findsOneWidget);
+        expect(
+          find.text('Crystal waves move gently through the mist'),
+          findsOneWidget,
+        );
+        expect(find.text('晶莹的波浪在薄雾中轻轻涌动'), findsOneWidget);
 
         // Tap the second lyric line -> should seek to 18500 ms
-        await tester.tap(find.text("And I say it's all right"));
+        await tester.tap(
+          find.text('Crystal waves move gently through the mist'),
+        );
         await tester.pumpAndSettle();
         expect(soughtTimestampMs, 18500);
 
@@ -209,8 +217,11 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('太阳升起来了'), findsOneWidget);
-        expect(find.text('Here comes the sun'), findsNothing);
+        expect(find.text('晨光映照在宁静的河面上'), findsOneWidget);
+        expect(
+          find.text('Morning light reflects across the quiet river'),
+          findsNothing,
+        );
       },
     );
   });

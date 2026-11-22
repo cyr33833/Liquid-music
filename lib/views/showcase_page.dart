@@ -19,6 +19,7 @@ import '../providers/playback_provider.dart';
 import '../providers/theme_provider.dart';
 import '../ui/ui.dart';
 import '../widgets/bilingual_lyrics_view.dart';
+import 'candidate_lookup_sheet.dart';
 import 'library_tab_views.dart';
 
 const List<NavigationDestinationSpec> kAppDestinations = [
@@ -132,6 +133,8 @@ class LiquidShowcaseScreen extends ConsumerWidget {
                   const ListeningStatsSection(),
                   const SizedBox(height: 20),
                   const _LocalDirectoryScannerSection(),
+                  const SizedBox(height: 20),
+                  const VolcengineSettingsCard(),
                   const SizedBox(height: 20),
                   _RustCoreStatusSection(),
                 ],
@@ -294,7 +297,16 @@ class _LocalDirectoryScannerSectionState
                         : StatusChipTone.neutral,
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
+                PrismIconButton(
+                  glyph: AppGlyphs.translate,
+                  tooltip: '候选歌词/封面检索与 FLAC 原子写入',
+                  size: 32,
+                  onPressed: () {
+                    showCandidateLookupDialog(context, ref, track);
+                  },
+                ),
+                const SizedBox(width: 6),
                 GlyphIcon(
                   playbackState.currentTrack?.id == track.id &&
                           playbackState.isPlaying
@@ -644,6 +656,36 @@ class _SurfaceHierarchyAndBilingualSection extends ConsumerWidget {
                 selected: uiState.lyricsDisplayMode,
                 labelBuilder: (mode) => mode.label,
                 onChanged: notifier.setLyricsDisplayMode,
+              ),
+              PrismButton(
+                key: const ValueKey('open_candidate_lookup_btn'),
+                label: '候选歌词/封面检索 & 火山翻译',
+                glyph: AppGlyphs.translate,
+                filled: true,
+                onPressed: () {
+                  final libTracks = ref.read(libraryProvider).tracks;
+                  final activeTrack =
+                      ref.read(playbackProvider).currentTrack ??
+                      (libTracks.isNotEmpty
+                          ? libTracks.first
+                          : TrackModel(
+                              id: 'demo_0',
+                              filePath: 'demo://track_0.flac',
+                              parentDir: 'demo://library',
+                              fileName: '${track.artist} - ${track.title}.flac',
+                              fileSize: 38 * 1024 * 1024,
+                              modifiedMs: 0,
+                              title: track.title,
+                              artist: track.artist,
+                              album: track.album,
+                              durationMs: 256000,
+                              format: 'FLAC',
+                              embeddedLyrics:
+                                  '${track.originalLyric}\n${track.translatedLyric}',
+                              seedColorArgb: track.seedColor.toARGB32(),
+                            ));
+                  showCandidateLookupDialog(context, ref, activeTrack);
+                },
               ),
             ],
           ),

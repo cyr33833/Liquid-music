@@ -1,4 +1,5 @@
 use flutter_rust_bridge::frb;
+use sha2::{Digest, Sha256};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RustCoreStatus {
@@ -70,6 +71,49 @@ pub fn extract_dominant_color_argb(rgba_bytes: Vec<u8>) -> u32 {
     let final_b = (weighted_b / total_weight).min(255) as u32;
 
     0xFF00_0000 | (final_r << 16) | (final_g << 8) | final_b
+}
+
+/// Computes lowercase hex-encoded SHA-256 digest using Rust `sha2` crate.
+#[frb(sync)]
+pub fn sha256_hex_digest(data: Vec<u8>) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(&data);
+    hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{:02x}", b))
+        .collect::<String>()
+}
+
+/// Computes RFC 2104 HMAC-SHA256 raw digest bytes using Rust `sha2` crate.
+#[frb(sync)]
+pub fn hmac_sha256_digest(key: Vec<u8>, message: Vec<u8>) -> Vec<u8> {
+    let mut key_block = [0u8; 64];
+    if key.len() > 64 {
+        let mut h = Sha256::new();
+        h.update(&key);
+        let hashed = h.finalize();
+        key_block[..32].copy_from_slice(&hashed);
+    } else {
+        key_block[..key.len()].copy_from_slice(&key);
+    }
+
+    let mut ipad = [0x36u8; 64];
+    let mut opad = [0x5cu8; 64];
+    for i in 0..64 {
+        ipad[i] ^= key_block[i];
+        opad[i] ^= key_block[i];
+    }
+
+    let mut inner = Sha256::new();
+    inner.update(ipad);
+    inner.update(&message);
+    let inner_digest = inner.finalize();
+
+    let mut outer = Sha256::new();
+    outer.update(opad);
+    outer.update(inner_digest);
+    outer.finalize().to_vec()
 }
 
 #[cfg(test)]

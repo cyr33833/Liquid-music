@@ -7,6 +7,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'src/rust/frb_generated.dart';
 
 export 'src/rust/api/lyrics.dart';
+export 'src/rust/api/metadata.dart';
 export 'src/rust/api/player.dart';
 export 'src/rust/api/scanner.dart';
 export 'src/rust/api/system.dart';

@@ -19,6 +19,19 @@ int extractDominantColorArgb({required List<int> rgbaBytes}) => RustLib
     .api
     .crateApiSystemExtractDominantColorArgb(rgbaBytes: rgbaBytes);
 
+/// Computes lowercase hex-encoded SHA-256 digest using Rust `sha2` crate.
+String sha256HexDigest({required List<int> data}) =>
+    RustLib.instance.api.crateApiSystemSha256HexDigest(data: data);
+
+/// Computes RFC 2104 HMAC-SHA256 raw digest bytes using Rust `sha2` crate.
+Uint8List hmacSha256Digest({
+  required List<int> key,
+  required List<int> message,
+}) => RustLib.instance.api.crateApiSystemHmacSha256Digest(
+  key: key,
+  message: message,
+);
+
 class RustCoreStatus {
   final String version;
   final bool loftyReady;

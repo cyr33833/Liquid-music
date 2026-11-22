@@ -262,6 +262,49 @@ pub fn format_bilingual_lrc(
     out
 }
 
+/// Extracts only the non-empty original lyric lines (stripped of timestamps and metadata headers)
+/// in strict line order for batch translation requests.
+#[frb(sync)]
+pub fn extract_translatable_lyric_lines(raw_lrc: String) -> Vec<String> {
+    let doc = parse_lrc_document(raw_lrc);
+    doc.lines
+        .into_iter()
+        .filter_map(|line| {
+            let trimmed = line.original_text.trim().to_string();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed)
+            }
+        })
+        .collect()
+}
+
+/// Aligns translated text lines back onto the original LRC timestamps in strict index order
+/// and produces a standard same-timestamp dual-line bilingual LRC string:
+/// `[mm:ss.xx] 原文\n[mm:ss.xx] 译文`.
+#[frb(sync)]
+pub fn merge_translated_lines_into_lrc(
+    raw_lrc: String,
+    translated_lines: Vec<String>,
+) -> String {
+    let mut doc = parse_lrc_document(raw_lrc);
+    let mut tr_iter = translated_lines.into_iter();
+
+    for line in &mut doc.lines {
+        if !line.original_text.trim().is_empty() {
+            if let Some(tr) = tr_iter.next() {
+                let cleaned_tr = tr.trim().to_string();
+                if !cleaned_tr.is_empty() && cleaned_tr != line.original_text.trim() {
+                    line.translated_text = Some(cleaned_tr);
+                }
+            }
+        }
+    }
+
+    format_bilingual_lrc(doc.headers, doc.lines)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -269,13 +312,13 @@ mod tests {
     #[test]
     fn test_parse_and_format_bilingual_lrc() {
         let sample = "\
-[ti:Time]
-[ar:Pink Floyd]
+[ti:Horizon Drift]
+[ar:Liquid Studio]
 [offset:100]
-[00:12.34]Ticking away the moments that make up a dull day
-[00:12.34]滴答流逝的瞬间拼凑出平淡无奇的一天
-[00:18.50]Fritter and waste the hours in an offhand way
-[00:18.50]漫不经心地虚度着大好时光
+[00:12.34]Morning light reflects across the quiet river
+[00:12.34]晨光映照在宁静的河面上
+[00:18.50]Silver waves move gently through the mist
+[00:18.50]银色波浪在薄雾中轻轻涌动
 ";
 
         let doc = parse_lrc_document(sample.to_string());
@@ -288,11 +331,11 @@ mod tests {
         assert_eq!(doc.lines[0].timestamp_ms, 12_340);
         assert_eq!(
             doc.lines[0].original_text,
-            "Ticking away the moments that make up a dull day"
+            "Morning light reflects across the quiet river"
         );
         assert_eq!(
             doc.lines[0].translated_text.as_deref(),
-            Some("滴答流逝的瞬间拼凑出平淡无奇的一天")
+            Some("晨光映照在宁静的河面上")
         );
 
         assert_eq!(find_active_lyric_index(doc.lines.clone(), 5_000, 0), -1);
@@ -300,7 +343,35 @@ mod tests {
         assert_eq!(find_active_lyric_index(doc.lines.clone(), 19_000, 0), 1);
 
         let serialized = format_bilingual_lrc(doc.headers, doc.lines);
-        assert!(serialized.contains("[00:12.34]Ticking away the moments"));
-        assert!(serialized.contains("[00:12.34]滴答流逝的瞬间拼凑出平淡无奇的一天"));
+        assert!(serialized.contains("[00:12.34]Morning light reflects"));
+        assert!(serialized.contains("[00:12.34]晨光映照在宁静的河面上"));
+    }
+
+    #[test]
+    fn test_extract_and_merge_translated_lines() {
+        let raw = "\
+[ti:Crystal Echo]
+[00:05.00]
+[00:10.50]Sound waves travel through the open valley
+[00:15.20]Digital glass glows under the starlight
+";
+        let lines = extract_translatable_lyric_lines(raw.to_string());
+        assert_eq!(
+            lines,
+            vec![
+                "Sound waves travel through the open valley".to_string(),
+                "Digital glass glows under the starlight".to_string()
+            ]
+        );
+
+        let merged = merge_translated_lines_into_lrc(
+            raw.to_string(),
+            vec![
+                "声波穿过开阔的山谷".to_string(),
+                "数字玻璃在星光下闪耀".to_string(),
+            ],
+        );
+        assert!(merged.contains("[00:10.50]Sound waves travel through the open valley\n[00:10.50]声波穿过开阔的山谷"));
+        assert!(merged.contains("[00:15.20]Digital glass glows under the starlight\n[00:15.20]数字玻璃在星光下闪耀"));
     }
 }

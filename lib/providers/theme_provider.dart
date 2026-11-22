@@ -52,8 +52,8 @@ const List<DemoTrackSpec> kDemoLosslessTracks = [
     progress: 0.38,
     positionLabel: '02:38',
     durationLabel: '06:53',
-    originalLyric: '[02:38.10] Ticking away the moments that make up a dull day',
-    translatedLyric: '[02:38.10] 滴答流逝的瞬间拼凑出平淡无奇的一天',
+    originalLyric: '[02:38.10] Morning light reflects across the quiet river',
+    translatedLyric: '[02:38.10] 晨光映照在宁静的河面上',
   ),
   DemoTrackSpec(
     title: 'First Love (2022 Mix)',
@@ -64,8 +64,8 @@ const List<DemoTrackSpec> kDemoLosslessTracks = [
     progress: 0.54,
     positionLabel: '02:16',
     durationLabel: '04:17',
-    originalLyric: '[02:16.40] You are always gonna be my love',
-    translatedLyric: '[02:16.40] 你将永远是我的挚爱',
+    originalLyric: '[02:16.40] ガラスの海に響くメロディ',
+    translatedLyric: '[02:16.40] 玻璃之海中回响的旋律',
   ),
   DemoTrackSpec(
     title: 'Hotel California (Unplugged)',
@@ -76,8 +76,8 @@ const List<DemoTrackSpec> kDemoLosslessTracks = [
     progress: 0.62,
     positionLabel: '04:25',
     durationLabel: '07:12',
-    originalLyric: '[04:25.00] Welcome to the Hotel California',
-    translatedLyric: '[04:25.00] 欢迎来到加州旅馆',
+    originalLyric: '[04:25.00] Golden sunset glowing over the canyon road',
+    translatedLyric: '[04:25.00] 金色夕阳照亮峡谷公路',
   ),
   DemoTrackSpec(
     title: 'Random Access Memories',
@@ -88,8 +88,8 @@ const List<DemoTrackSpec> kDemoLosslessTracks = [
     progress: 0.29,
     positionLabel: '01:18',
     durationLabel: '04:34',
-    originalLyric: '[01:18.50] Give life back to music',
-    translatedLyric: '[01:18.50] 让音乐重获生命',
+    originalLyric: '[01:18.50] Pure lossless frequency in full motion',
+    translatedLyric: '[01:18.50] 纯净无损频率全速律动',
   ),
 ];
 

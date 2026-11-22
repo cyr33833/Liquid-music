@@ -42,6 +42,24 @@ String formatBilingualLrc({
   lines: lines,
 );
 
+/// Extracts only the non-empty original lyric lines (stripped of timestamps and metadata headers)
+/// in strict line order for batch translation requests.
+List<String> extractTranslatableLyricLines({required String rawLrc}) => RustLib
+    .instance
+    .api
+    .crateApiLyricsExtractTranslatableLyricLines(rawLrc: rawLrc);
+
+/// Aligns translated text lines back onto the original LRC timestamps in strict index order
+/// and produces a standard same-timestamp dual-line bilingual LRC string:
+/// `[mm:ss.xx] 原文\n[mm:ss.xx] 译文`.
+String mergeTranslatedLinesIntoLrc({
+  required String rawLrc,
+  required List<String> translatedLines,
+}) => RustLib.instance.api.crateApiLyricsMergeTranslatedLinesIntoLrc(
+  rawLrc: rawLrc,
+  translatedLines: translatedLines,
+);
+
 class LrcMetadataHeader {
   final String key;
   final String value;

@@ -124,11 +124,11 @@ void main() {
           const Color(0xFF8E54E9),
         );
         expect(
-          find.text('[02:16.40] You are always gonna be my love'),
+          find.text('[02:16.40] ガラスの海に響くメロディ'),
           findsOneWidget,
         );
         expect(
-          find.text('[02:16.40] 你将永远是我的挚爱'),
+          find.text('[02:16.40] 玻璃之海中回响的旋律'),
           findsOneWidget,
         );
 
@@ -142,7 +142,7 @@ void main() {
           LyricsDisplayMode.originalOnly,
         );
         expect(
-          find.text('[02:16.40] 你将永远是我的挚爱'),
+          find.text('[02:16.40] 玻璃之海中回响的旋律'),
           findsNothing,
         );
       },
