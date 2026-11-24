@@ -31,6 +31,18 @@ enum GlyphId {
   warning,
   musicNote,
   equalizer,
+  sidebar,
+  pin,
+  minimize,
+  maximize,
+  arrowLeft,
+  arrowUp,
+  plus,
+  trash,
+  volume,
+  timer,
+  refresh,
+  lyrics,
 }
 
 @immutable
@@ -72,6 +84,21 @@ abstract final class AppGlyphs {
   static const Glyph warning = Glyph(GlyphId.warning);
   static const Glyph musicNote = Glyph(GlyphId.musicNote);
   static const Glyph equalizer = Glyph(GlyphId.equalizer);
+  static const Glyph sidebar = Glyph(GlyphId.sidebar);
+  static const Glyph pin = Glyph(GlyphId.pin);
+  static const Glyph minimize = Glyph(GlyphId.minimize);
+  static const Glyph maximize = Glyph(GlyphId.maximize);
+  static const Glyph arrowLeft = Glyph(
+    GlyphId.arrowLeft,
+    matchTextDirection: true,
+  );
+  static const Glyph arrowUp = Glyph(GlyphId.arrowUp);
+  static const Glyph plus = Glyph(GlyphId.plus);
+  static const Glyph trash = Glyph(GlyphId.trash);
+  static const Glyph volume = Glyph(GlyphId.volume);
+  static const Glyph timer = Glyph(GlyphId.timer);
+  static const Glyph refresh = Glyph(GlyphId.refresh);
+  static const Glyph lyrics = Glyph(GlyphId.lyrics);
 }
 
 class GlyphIcon extends StatelessWidget {
@@ -559,6 +586,199 @@ class _GlyphPainter extends CustomPainter {
         canvas.drawLine(
           const Offset(18.5, 14.5),
           const Offset(18.5, 9.5),
+          strokePaint,
+        );
+
+      case GlyphId.sidebar:
+        final outer = RSuperellipse.fromRectAndRadius(
+          const Rect.fromLTWH(3.5, 4.5, 17.0, 15.0),
+          const Radius.circular(3.5),
+        );
+        canvas.drawRSuperellipse(outer, strokePaint);
+        canvas.drawLine(
+          const Offset(9.5, 4.5),
+          const Offset(9.5, 19.5),
+          strokePaint,
+        );
+        canvas.drawLine(
+          const Offset(5.8, 8.8),
+          const Offset(7.2, 8.8),
+          strokePaint,
+        );
+        canvas.drawLine(
+          const Offset(5.8, 12.2),
+          const Offset(7.2, 12.2),
+          strokePaint,
+        );
+
+      case GlyphId.pin:
+        final head = RSuperellipse.fromRectAndRadius(
+          const Rect.fromLTWH(7.5, 4.2, 9.0, 4.0),
+          const Radius.circular(1.5),
+        );
+        if (fill > 0.05) {
+          canvas.drawRSuperellipse(head, fillPaint);
+        }
+        canvas.drawRSuperellipse(head, strokePaint);
+        final body = Path()
+          ..moveTo(9.0, 8.2)
+          ..lineTo(7.2, 13.8)
+          ..lineTo(16.8, 13.8)
+          ..lineTo(15.0, 8.2);
+        if (fill > 0.05) {
+          canvas.drawPath(body, fillPaint);
+        }
+        canvas.drawPath(body, strokePaint);
+        canvas.drawLine(
+          const Offset(12.0, 13.8),
+          const Offset(12.0, 20.0),
+          strokePaint,
+        );
+
+      case GlyphId.minimize:
+        canvas.drawLine(
+          const Offset(6.0, 12.0),
+          const Offset(18.0, 12.0),
+          strokePaint,
+        );
+
+      case GlyphId.maximize:
+        final box = RSuperellipse.fromRectAndRadius(
+          const Rect.fromLTWH(6.2, 6.2, 11.6, 11.6),
+          const Radius.circular(2.6),
+        );
+        canvas.drawRSuperellipse(box, strokePaint);
+
+      case GlyphId.arrowLeft:
+        canvas.drawLine(
+          const Offset(18.5, 12.0),
+          const Offset(5.8, 12.0),
+          strokePaint,
+        );
+        final tip = Path()
+          ..moveTo(10.8, 6.8)
+          ..lineTo(5.6, 12.0)
+          ..lineTo(10.8, 17.2);
+        canvas.drawPath(tip, strokePaint);
+
+      case GlyphId.arrowUp:
+        canvas.drawLine(
+          const Offset(12.0, 18.5),
+          const Offset(12.0, 5.5),
+          strokePaint,
+        );
+        final upTip = Path()
+          ..moveTo(6.8, 10.7)
+          ..lineTo(12.0, 5.5)
+          ..lineTo(17.2, 10.7);
+        canvas.drawPath(upTip, strokePaint);
+
+      case GlyphId.plus:
+        canvas.drawLine(
+          const Offset(12.0, 5.5),
+          const Offset(12.0, 18.5),
+          strokePaint,
+        );
+        canvas.drawLine(
+          const Offset(5.5, 12.0),
+          const Offset(18.5, 12.0),
+          strokePaint,
+        );
+
+      case GlyphId.trash:
+        canvas.drawLine(
+          const Offset(4.8, 7.2),
+          const Offset(19.2, 7.2),
+          strokePaint,
+        );
+        canvas.drawLine(
+          const Offset(9.5, 4.6),
+          const Offset(14.5, 4.6),
+          strokePaint,
+        );
+        final bin = RSuperellipse.fromRectAndRadius(
+          const Rect.fromLTWH(6.8, 7.2, 10.4, 12.2),
+          const Radius.circular(2.4),
+        );
+        canvas.drawRSuperellipse(bin, strokePaint);
+        canvas.drawLine(
+          const Offset(10.0, 10.5),
+          const Offset(10.0, 16.0),
+          strokePaint,
+        );
+        canvas.drawLine(
+          const Offset(14.0, 10.5),
+          const Offset(14.0, 16.0),
+          strokePaint,
+        );
+
+      case GlyphId.volume:
+        final cone = Path()
+          ..moveTo(4.5, 9.5)
+          ..lineTo(8.5, 9.5)
+          ..lineTo(13.5, 5.5)
+          ..lineTo(13.5, 18.5)
+          ..lineTo(8.5, 14.5)
+          ..lineTo(4.5, 14.5)
+          ..close();
+        if (fill > 0.05) {
+          canvas.drawPath(cone, fillPaint);
+        }
+        canvas.drawPath(cone, strokePaint);
+        canvas.drawArc(
+          const Rect.fromLTWH(13.0, 8.0, 5.0, 8.0),
+          -math.pi / 3,
+          2 * math.pi / 3,
+          false,
+          strokePaint,
+        );
+
+      case GlyphId.timer:
+        canvas.drawCircle(const Offset(12.0, 13.0), 7.2, strokePaint);
+        canvas.drawLine(
+          const Offset(9.5, 3.8),
+          const Offset(14.5, 3.8),
+          strokePaint,
+        );
+        canvas.drawLine(
+          const Offset(12.0, 9.2),
+          const Offset(12.0, 13.2),
+          strokePaint,
+        );
+        canvas.drawLine(
+          const Offset(12.0, 13.2),
+          const Offset(15.0, 15.0),
+          strokePaint,
+        );
+
+      case GlyphId.refresh:
+        canvas.drawArc(
+          const Rect.fromLTWH(5.0, 5.0, 14.0, 14.0),
+          -0.4,
+          4.8,
+          false,
+          strokePaint,
+        );
+        final head = Path()
+          ..moveTo(15.2, 4.4)
+          ..lineTo(18.8, 6.2)
+          ..lineTo(16.2, 9.6);
+        canvas.drawPath(head, strokePaint);
+
+      case GlyphId.lyrics:
+        final bubble = RSuperellipse.fromRectAndRadius(
+          const Rect.fromLTWH(4.0, 4.8, 16.0, 14.4),
+          const Radius.circular(3.8),
+        );
+        canvas.drawRSuperellipse(bubble, strokePaint);
+        canvas.drawLine(
+          const Offset(7.5, 9.4),
+          const Offset(16.5, 9.4),
+          strokePaint,
+        );
+        canvas.drawLine(
+          const Offset(7.5, 13.8),
+          const Offset(13.5, 13.8),
           strokePaint,
         );
     }

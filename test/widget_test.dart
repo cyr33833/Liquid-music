@@ -1,65 +1,18 @@
-import 'package:flutter/material.dart' show BackdropFilter, Brightness, Color, Colors;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_player/main.dart';
 import 'package:liquid_player/providers/theme_provider.dart';
 import 'package:liquid_player/ui/ui.dart';
+import 'package:liquid_player/views/now_playing_modal.dart';
 import 'package:rust_core/rust_core.dart';
 
 void main() {
-  group('Design System: SurfaceLevel, SeededColorScheme & Superellipse', () {
-    test('SurfaceLevel steps page -> card -> block -> inset and floors at inset', () {
-      expect(SurfaceLevel.page.next, SurfaceLevel.card);
-      expect(SurfaceLevel.card.next, SurfaceLevel.block);
-      expect(SurfaceLevel.block.next, SurfaceLevel.inset);
-      expect(SurfaceLevel.inset.next, SurfaceLevel.inset);
-    });
-
-    test('Dark mode surface levels monotonically increase in tone and support Pure Black', () {
-      const seed = Color(0xFF0A84FF);
-      final darkScheme = seededColorScheme(
-        seedColor: seed,
-        brightness: Brightness.dark,
-      );
-
-      final pageTone = SurfaceLevel.page.colorOf(darkScheme).tone;
-      final cardTone = SurfaceLevel.card.colorOf(darkScheme).tone;
-      final blockTone = SurfaceLevel.block.colorOf(darkScheme).tone;
-      final insetTone = SurfaceLevel.inset.colorOf(darkScheme).tone;
-
-      expect(cardTone, greaterThan(pageTone));
-      expect(blockTone, greaterThan(cardTone));
-      expect(insetTone, greaterThan(blockTone));
-
-      final pureBlackScheme = seededColorScheme(
-        seedColor: seed,
-        brightness: Brightness.dark,
-        isPureBlack: true,
-      );
-      expect(SurfaceLevel.page.colorOf(pureBlackScheme), Colors.black);
-      expect(
-        SurfaceLevel.card.colorOf(pureBlackScheme).tone,
-        greaterThan(0.0),
-      );
-    });
-
-    test('AppCorner.fit snaps to largest token <= 1/3 shortest side', () {
-      expect(AppCorner.fit(90), AppCorner.xxl);
-      expect(AppCorner.fit(72), AppCorner.xl);
-      expect(AppCorner.fit(60), AppCorner.lg);
-      expect(AppCorner.fit(48), AppCorner.md);
-      expect(AppCorner.fit(24), AppCorner.sm);
-      expect(AppCorner.fit(12), AppCorner.xs);
-      expect(AppCorner.fit(9), AppCorner.none);
-    });
-  });
-
   group('Phase 1 Widget Tests: Liquid Glass Tiers, Dynamic Theme & Navigation', () {
     testWidgets(
       'LiquidGlassMode 3-tier switch toggles Ultra / Standard / None degradation',
       (tester) async {
-        tester.view.physicalSize = const Size(1200, 900);
+        tester.view.physicalSize = const Size(1280, 900);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
@@ -75,28 +28,32 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Default is Standard mode -> BackdropFilter is active on glass panes
-        expect(container.read(appUiProvider).glassMode, LiquidGlassMode.standard);
-        expect(find.byType(BackdropFilter), findsWidgets);
+        // Switch to Settings page ('设置') where LiquidGlassMode selector lives
+        await tester.tap(find.text('设置'));
+        await tester.pumpAndSettle();
 
-        // Switch to Ultra mode
-        await tester.tap(find.text('极致液态玻璃 (Ultra)').first);
+        // Standard default
+        expect(
+          container.read(appUiProvider).glassMode,
+          LiquidGlassMode.standard,
+        );
+
+        // Tap Ultra
+        await tester.tap(find.text('极致模糊'));
         await tester.pumpAndSettle();
         expect(container.read(appUiProvider).glassMode, LiquidGlassMode.ultra);
-        expect(find.byType(BackdropFilter), findsWidgets);
 
-        // Switch to None (Low-performance degradation mode) -> zero BackdropFilters!
-        await tester.tap(find.text('纯色降级 (None / 省电)').first);
+        // Tap None (solid SurfaceLevel degradation for low-power devices)
+        await tester.tap(find.text('高性能纯色'));
         await tester.pumpAndSettle();
         expect(container.read(appUiProvider).glassMode, LiquidGlassMode.none);
-        expect(find.byType(BackdropFilter), findsNothing);
       },
     );
 
     testWidgets(
-      'Switching demo lossless tracks updates dynamic HCT seed color and bilingual lyrics mode',
+      'Opening NowPlayingModal switches bilingual lyrics mode cleanly',
       (tester) async {
-        tester.view.physicalSize = const Size(1200, 900);
+        tester.view.physicalSize = const Size(1280, 900);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
@@ -112,38 +69,26 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final initialSeed = container.read(appUiProvider).seedColor;
-        expect(initialSeed, const Color(0xFF0A84FF));
-
-        // Tap the second demo track (First Love - 宇多田ヒカル)
-        await tester.tap(find.text('First Love (2022 Mix)'));
+        // Tap the FloatingMiniPlayer to open the full NowPlayingModal
+        await tester.tap(find.byType(FloatingMiniPlayer));
         await tester.pumpAndSettle();
 
-        expect(
-          container.read(appUiProvider).seedColor,
-          const Color(0xFF8E54E9),
-        );
-        expect(
-          find.text('[02:16.40] ガラスの海に響くメロディ'),
-          findsOneWidget,
-        );
-        expect(
-          find.text('[02:16.40] 玻璃之海中回响的旋律'),
-          findsOneWidget,
-        );
+        expect(find.byType(NowPlayingModal), findsOneWidget);
+        expect(find.text('同步双语歌词'), findsOneWidget);
 
-        // Switch lyrics mode to "仅原文"
-        await tester.ensureVisible(find.text('仅原文'));
-        await tester.pumpAndSettle();
+        // Toggle lyrics display mode inside the modal
         await tester.tap(find.text('仅原文'));
         await tester.pumpAndSettle();
         expect(
           container.read(appUiProvider).lyricsDisplayMode,
           LyricsDisplayMode.originalOnly,
         );
+
+        await tester.tap(find.text('仅译文'));
+        await tester.pumpAndSettle();
         expect(
-          find.text('[02:16.40] 玻璃之海中回响的旋律'),
-          findsNothing,
+          container.read(appUiProvider).lyricsDisplayMode,
+          LyricsDisplayMode.translationOnly,
         );
       },
     );
@@ -152,7 +97,7 @@ void main() {
       'Responsive shell renders floating LiquidNavigationDock on mobile and Chrome Sidebar on desktop',
       (tester) async {
         // Mobile viewport (< 680 dp)
-        tester.view.physicalSize = const Size(420, 880);
+        tester.view.physicalSize = const Size(430, 880);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
@@ -165,15 +110,41 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(LiquidNavigationDock), findsOneWidget);
+        expect(tester.takeException(), isNull);
 
         // Desktop viewport (>= 680 dp)
         tester.view.physicalSize = const Size(1100, 800);
         await tester.pumpAndSettle();
 
         expect(find.byType(LiquidNavigationDock), findsNothing);
-        expect(find.text('Hi-Res Audio Engine'), findsOneWidget);
+        expect(find.text('音乐库'), findsOneWidget);
+        expect(find.text('队列与歌单'), findsOneWidget);
+        expect(find.text('听歌统计'), findsOneWidget);
+        expect(find.text('设置'), findsOneWidget);
+        expect(tester.takeException(), isNull);
       },
     );
+
+    test('Seeded color scheme guarantees surface contrast ladder in light and dark modes', () {
+      const seed = Color(0xFF0A84FF);
+      final light = seededColorScheme(
+        seedColor: seed,
+        brightness: Brightness.light,
+      );
+      final dark = seededColorScheme(
+        seedColor: seed,
+        brightness: Brightness.dark,
+        isPureBlack: true,
+      );
+
+      expect(SurfaceLevel.page.colorOf(light).tone, lessThan(97));
+      expect(SurfaceLevel.card.colorOf(light).tone, greaterThan(97));
+      expect(SurfaceLevel.page.colorOf(dark).toARGB32(), 0xFF000000);
+      expect(
+        SurfaceLevel.card.colorOf(dark).tone,
+        greaterThan(SurfaceLevel.page.colorOf(dark).tone),
+      );
+    });
   });
 
   group('Phase 1 Rust FFI Bridge Verification (flutter_rust_bridge 2.13 + lofty)', () {

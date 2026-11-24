@@ -1,6 +1,9 @@
-import 'package:flutter/material.dart' show Theme;
+import 'dart:io';
+
+import 'package:flutter/material.dart' show Theme, Tooltip;
 import 'package:flutter/widgets.dart';
 
+import '../core/window/desktop_window_controller.dart';
 import 'color.dart';
 import 'glyphs.dart';
 import 'liquid_glass.dart';
@@ -30,6 +33,8 @@ class MiniPlayerPreviewData {
     required this.album,
     required this.formatBadge,
     required this.accentColor,
+    this.artworkCachePath,
+    this.isFavorite = false,
     required this.isPlaying,
     required this.progress,
     required this.positionLabel,
@@ -43,6 +48,8 @@ class MiniPlayerPreviewData {
   final String album;
   final String formatBadge;
   final Color accentColor;
+  final String? artworkCachePath;
+  final bool isFavorite;
   final bool isPlaying;
   final double progress;
   final String positionLabel;
@@ -51,11 +58,12 @@ class MiniPlayerPreviewData {
   final String translatedLyric;
 }
 
-/// Adaptive navigation shell implementing FlClash's Rebuild Scopes & Surfaces:
-/// - Desktop (`>= 680 dp`): Window chrome sidebar (`colorScheme.chromeSurface`)
-///   with a 14% `onSurface` hairline divider + floating bottom player dock.
+/// Adaptive navigation shell modeled after FlClash:
+/// - Desktop (`>= 680 dp`): Collapsible sidebar rail (`chromeSurface` with
+///   14% `onSurface` hairline divider) + integrated frameless Windows chrome
+///   bar + floating Liquid Glass mini-player dock.
 /// - Mobile (`< 680 dp`): Floating Liquid Glass capsule navigation dock +
-///   floating Liquid Glass mini-player stacked in one [LiquidGlassGroup].
+///   floating Liquid Glass mini-player stacked inside one [LiquidGlassGroup].
 class LiquidNavigationShell extends StatelessWidget {
   const LiquidNavigationShell({
     super.key,
@@ -65,8 +73,15 @@ class LiquidNavigationShell extends StatelessWidget {
     required this.miniPlayerData,
     required this.onTogglePlay,
     required this.onNextTrack,
+    this.onPreviousTrack,
+    this.onToggleFavorite,
+    this.onSeekFraction,
     required this.onOpenNowPlaying,
     this.sidebarTranslucent = false,
+    this.sidebarExpanded = true,
+    this.onToggleSidebar,
+    this.alwaysOnTop = false,
+    this.onToggleAlwaysOnTop,
     required this.body,
   });
 
@@ -76,8 +91,15 @@ class LiquidNavigationShell extends StatelessWidget {
   final MiniPlayerPreviewData miniPlayerData;
   final VoidCallback onTogglePlay;
   final VoidCallback onNextTrack;
+  final VoidCallback? onPreviousTrack;
+  final VoidCallback? onToggleFavorite;
+  final ValueChanged<double>? onSeekFraction;
   final VoidCallback onOpenNowPlaying;
   final bool sidebarTranslucent;
+  final bool sidebarExpanded;
+  final VoidCallback? onToggleSidebar;
+  final bool alwaysOnTop;
+  final VoidCallback? onToggleAlwaysOnTop;
   final Widget body;
 
   static const double desktopBreakpoint = 680.0;
@@ -104,35 +126,49 @@ class LiquidNavigationShell extends StatelessWidget {
                       selectedIndex: selectedIndex,
                       onSelectDestination: onSelectDestination,
                       translucent: sidebarTranslucent,
+                      expanded: sidebarExpanded,
+                      onToggleExpanded: onToggleSidebar,
                     ),
                   ),
                   const HairlineDivider(vertical: true),
                   Expanded(
-                    child: Stack(
+                    child: Column(
                       children: [
-                        Positioned.fill(
-                          child: RepaintBoundary(
-                            child: body,
+                        if (Platform.isWindows)
+                          _DesktopWindowTitleStrip(
+                            alwaysOnTop: alwaysOnTop,
+                            onToggleAlwaysOnTop: onToggleAlwaysOnTop,
                           ),
-                        ),
-                        Positioned(
-                          left: 24,
-                          right: 24,
-                          bottom: 18,
-                          child: RepaintBoundary(
-                            child: Center(
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 720,
-                                ),
-                                child: FloatingMiniPlayer(
-                                  data: miniPlayerData,
-                                  onTogglePlay: onTogglePlay,
-                                  onNextTrack: onNextTrack,
-                                  onTap: onOpenNowPlaying,
+                        Expanded(
+                          child: Stack(
+                            children: [
+                              Positioned.fill(
+                                child: RepaintBoundary(child: body),
+                              ),
+                              Positioned(
+                                left: 24,
+                                right: 24,
+                                bottom: 16,
+                                child: RepaintBoundary(
+                                  child: Center(
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 780,
+                                      ),
+                                      child: FloatingMiniPlayer(
+                                        data: miniPlayerData,
+                                        onTogglePlay: onTogglePlay,
+                                        onNextTrack: onNextTrack,
+                                        onPreviousTrack: onPreviousTrack,
+                                        onToggleFavorite: onToggleFavorite,
+                                        onSeekFraction: onSeekFraction,
+                                        onTap: onOpenNowPlaying,
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
+                            ],
                           ),
                         ),
                       ],
@@ -151,9 +187,7 @@ class LiquidNavigationShell extends StatelessWidget {
             child: Stack(
               children: [
                 Positioned.fill(
-                  child: RepaintBoundary(
-                    child: body,
-                  ),
+                  child: RepaintBoundary(child: body),
                 ),
                 Positioned(
                   left: 14,
@@ -168,6 +202,9 @@ class LiquidNavigationShell extends StatelessWidget {
                             data: miniPlayerData,
                             onTogglePlay: onTogglePlay,
                             onNextTrack: onNextTrack,
+                            onPreviousTrack: onPreviousTrack,
+                            onToggleFavorite: onToggleFavorite,
+                            onSeekFraction: onSeekFraction,
                             onTap: onOpenNowPlaying,
                           ),
                           const SizedBox(height: 10),
@@ -190,18 +227,163 @@ class LiquidNavigationShell extends StatelessWidget {
   }
 }
 
+class _DesktopWindowTitleStrip extends StatefulWidget {
+  const _DesktopWindowTitleStrip({
+    required this.alwaysOnTop,
+    this.onToggleAlwaysOnTop,
+  });
+
+  final bool alwaysOnTop;
+  final VoidCallback? onToggleAlwaysOnTop;
+
+  @override
+  State<_DesktopWindowTitleStrip> createState() =>
+      _DesktopWindowTitleStripState();
+}
+
+class _DesktopWindowTitleStripState extends State<_DesktopWindowTitleStrip> {
+  var _maximized = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return SizedBox(
+      height: 34,
+      child: Row(
+        children: [
+          Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onPanStart: (_) => DesktopWindowController.startDragging(),
+              onDoubleTap: () async {
+                final next = await DesktopWindowController.toggleMaximize();
+                if (mounted) setState(() => _maximized = next);
+              },
+              child: const SizedBox.expand(),
+            ),
+          ),
+          if (widget.onToggleAlwaysOnTop != null)
+            _WindowChromeButton(
+              glyph: AppGlyphs.pin,
+              tooltip: widget.alwaysOnTop ? '取消置顶' : '窗口置顶',
+              active: widget.alwaysOnTop,
+              onPressed: widget.onToggleAlwaysOnTop!,
+            ),
+          const _WindowChromeButton(
+            glyph: AppGlyphs.minimize,
+            tooltip: '最小化',
+            onPressed: DesktopWindowController.minimize,
+          ),
+          _WindowChromeButton(
+            glyph: AppGlyphs.maximize,
+            tooltip: _maximized ? '还原' : '最大化',
+            onPressed: () async {
+              final next = await DesktopWindowController.toggleMaximize();
+              if (mounted) setState(() => _maximized = next);
+            },
+          ),
+          _WindowChromeButton(
+            glyph: AppGlyphs.close,
+            tooltip: '关闭',
+            destructive: true,
+            colorOnHover: cs.destructive,
+            onPressed: DesktopWindowController.close,
+          ),
+          const SizedBox(width: 6),
+        ],
+      ),
+    );
+  }
+}
+
+class _WindowChromeButton extends StatefulWidget {
+  const _WindowChromeButton({
+    required this.glyph,
+    required this.tooltip,
+    required this.onPressed,
+    this.active = false,
+    this.destructive = false,
+    this.colorOnHover,
+  });
+
+  final Glyph glyph;
+  final String tooltip;
+  final VoidCallback onPressed;
+  final bool active;
+  final bool destructive;
+  final Color? colorOnHover;
+
+  @override
+  State<_WindowChromeButton> createState() => _WindowChromeButtonState();
+}
+
+class _WindowChromeButtonState extends State<_WindowChromeButton> {
+  var _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final bg = _hovered
+        ? (widget.destructive
+              ? (widget.colorOnHover ?? cs.destructive).withValues(alpha: 0.14)
+              : cs.onSurface.opacity08)
+        : const Color(0x00000000);
+    final fg = widget.active
+        ? cs.primary
+        : (_hovered && widget.destructive
+              ? (widget.colorOnHover ?? cs.destructive)
+              : cs.onSurfaceVariant);
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onPressed,
+        child: Tooltip(
+          message: widget.tooltip,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 140),
+              width: 32,
+              height: 26,
+              decoration: ShapeDecoration(
+                color: bg,
+                shape: AppShape.all(7),
+              ),
+              child: Center(
+                child: GlyphIcon(
+                  widget.glyph,
+                  size: 14,
+                  color: fg,
+                  fill: widget.active ? 1.0 : 0.0,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _DesktopChromeSidebar extends StatelessWidget {
   const _DesktopChromeSidebar({
     required this.destinations,
     required this.selectedIndex,
     required this.onSelectDestination,
     required this.translucent,
+    required this.expanded,
+    this.onToggleExpanded,
   });
 
   final List<NavigationDestinationSpec> destinations;
   final int selectedIndex;
   final ValueChanged<int> onSelectDestination;
   final bool translucent;
+  final bool expanded;
+  final VoidCallback? onToggleExpanded;
 
   @override
   Widget build(BuildContext context) {
@@ -209,97 +391,80 @@ class _DesktopChromeSidebar extends StatelessWidget {
     final chromeColor = translucent
         ? colorScheme.chromeSurface.withValues(alpha: 0.72)
         : colorScheme.chromeSurface;
+    final width = expanded ? 208.0 : 66.0;
 
-    return SizedBox(
-      width: 224,
-      child: ColoredBox(
-        color: chromeColor,
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 18, 12, 18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+      width: width,
+      color: chromeColor,
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 10, 10, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Top drag + collapse toggle strip (FlClash style)
+              GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onPanStart: (_) => DesktopWindowController.startDragging(),
+                child: SizedBox(
+                  height: 36,
                   child: Row(
                     children: [
-                      SuperellipseBox(
-                        color: colorScheme.primary,
-                        corner: AppCorner.sm,
-                        padding: const EdgeInsets.all(7),
-                        child: GlyphIcon(
-                          AppGlyphs.musicNote,
-                          size: 16,
-                          color: colorScheme.onPrimary,
-                          fill: 1.0,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Liquid Player',
-                              style: AppTextStyle.headline.of(context),
+                      if (onToggleExpanded != null)
+                        Tooltip(
+                          message: expanded ? '收起侧边栏' : '展开侧边栏',
+                          child: PressSurface(
+                            shape: AppShape.all(10),
+                            padding: const EdgeInsets.all(8),
+                            onPressed: onToggleExpanded,
+                            child: GlyphIcon(
+                              AppGlyphs.sidebar,
+                              size: 18,
+                              color: colorScheme.onSurfaceVariant,
                             ),
-                            Text(
-                              'Hi-Res Audio Engine',
-                              style: AppTextStyle.caption2.of(
-                                context,
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 18),
-                for (var i = 0; i < destinations.length; i++) ...[
-                  _SidebarDestinationTile(
-                    destination: destinations[i],
-                    selected: i == selectedIndex,
-                    onTap: () => onSelectDestination(i),
-                  ),
-                  const SizedBox(height: 4),
-                ],
-                const Spacer(),
-                SuperellipseBox(
-                  color: SurfaceLevel.card.colorOf(colorScheme),
-                  corner: AppCorner.md,
-                  padding: const EdgeInsets.all(12),
-                  child: Row(
-                    children: [
-                      GlyphIcon(
-                        AppGlyphs.sparkles,
-                        size: 16,
-                        color: colorScheme.primary,
-                        fill: 1.0,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          LiquidGlassScope.modeOf(context).label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTextStyle.caption1.of(
-                            context,
-                            emphasized: true,
-                            color: colorScheme.onSurfaceVariant,
                           ),
                         ),
-                      ),
+                      if (expanded) ...[
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Liquid Player',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyle.headline.of(
+                              context,
+                              color: colorScheme.onSurface,
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
+              ),
+              const SizedBox(height: 12),
+              for (var i = 0; i < destinations.length; i++) ...[
+                _SidebarDestinationTile(
+                  destination: destinations[i],
+                  selected: i == selectedIndex,
+                  expanded: expanded,
+                  onTap: () => onSelectDestination(i),
+                ),
+                const SizedBox(height: 4),
               ],
-            ),
+              const Spacer(),
+              if (expanded)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: StatusChip(
+                    label: LiquidGlassScope.modeOf(context).label,
+                    glyph: AppGlyphs.sparkles,
+                    tone: StatusChipTone.neutral,
+                  ),
+                ),
+            ],
           ),
         ),
       ),
@@ -311,59 +476,81 @@ class _SidebarDestinationTile extends StatelessWidget {
   const _SidebarDestinationTile({
     required this.destination,
     required this.selected,
+    required this.expanded,
     required this.onTap,
   });
 
   final NavigationDestinationSpec destination;
   final bool selected;
+  final bool expanded;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final selectedFill = SurfaceLevel.card.colorOf(colorScheme);
+    final selectedFill = colorScheme.onSurface.opacity08;
 
-    return PressSurface(
-      fill: selected ? selectedFill : const Color(0x00000000),
-      shape: AppShape.all(10),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      selected: selected,
-      onPressed: onTap,
-      child: Row(
-        children: [
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            curve: Curves.easeOutCubic,
-            width: 3,
-            height: selected ? 16 : 0,
-            decoration: ShapeDecoration(
-              color: colorScheme.primary,
-              shape: AppShape.full,
-            ),
-          ),
-          SizedBox(width: selected ? 9 : 12),
-          AnimatedGlyph(
-            destination.glyph,
-            filled: selected,
-            size: 20,
-            color: selected
-                ? colorScheme.primary
-                : colorScheme.onSurfaceVariant,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              destination.label,
-              style: AppTextStyle.subheadline.of(
-                context,
-                emphasized: selected,
-                color: selected
-                    ? colorScheme.onSurface
-                    : colorScheme.onSurfaceVariant,
+    return Tooltip(
+      message: expanded ? '' : destination.label,
+      child: PressSurface(
+        fill: selected ? selectedFill : const Color(0x00000000),
+        shape: AppShape.all(10),
+        padding: EdgeInsets.symmetric(
+          horizontal: expanded ? 10 : 0,
+          vertical: 9,
+        ),
+        selected: selected,
+        onPressed: onTap,
+        child: expanded
+            ? Row(
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                    width: 3,
+                    height: selected ? 16 : 0,
+                    decoration: ShapeDecoration(
+                      color: colorScheme.primary,
+                      shape: AppShape.full,
+                    ),
+                  ),
+                  SizedBox(width: selected ? 9 : 12),
+                  AnimatedGlyph(
+                    destination.glyph,
+                    filled: selected,
+                    size: 19,
+                    color: selected
+                        ? colorScheme.onSurface
+                        : colorScheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Text(
+                      destination.label,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyle.subheadline.of(
+                        context,
+                        emphasized: selected,
+                        color: selected
+                            ? colorScheme.onSurface
+                            : colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            : Center(
+                child: AnimatedGlyph(
+                  destination.glyph,
+                  filled: selected,
+                  size: 20,
+                  color: selected
+                      ? colorScheme.primary
+                      : colorScheme.onSurfaceVariant,
+                ),
               ),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -466,20 +653,26 @@ class _DockDestinationItem extends StatelessWidget {
   }
 }
 
-/// Floating Liquid Glass Mini-Player bar with dynamic album-art tint,
-/// superellipse cover thumbnail, bilingual lyric ticker, and isolated progress bar.
+/// Floating Liquid Glass Mini-Player bar with real album artwork thumbnail,
+/// bilingual lyric ticker, transport controls, and isolated progress track.
 class FloatingMiniPlayer extends StatelessWidget {
   const FloatingMiniPlayer({
     super.key,
     required this.data,
     required this.onTogglePlay,
     required this.onNextTrack,
+    this.onPreviousTrack,
+    this.onToggleFavorite,
+    this.onSeekFraction,
     required this.onTap,
   });
 
   final MiniPlayerPreviewData data;
   final VoidCallback onTogglePlay;
   final VoidCallback onNextTrack;
+  final VoidCallback? onPreviousTrack;
+  final VoidCallback? onToggleFavorite;
+  final ValueChanged<double>? onSeekFraction;
   final VoidCallback onTap;
 
   @override
@@ -501,52 +694,88 @@ class FloatingMiniPlayer extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
               child: Row(
                 children: [
-                  _MiniArtworkThumbnail(
-                    accentColor: data.accentColor,
-                    isPlaying: data.isPlaying,
+                  TrackArtworkBox(
+                    seedColor: data.accentColor,
+                    artworkPath: data.artworkCachePath,
+                    size: 44,
+                    corner: AppCorner.md,
+                    isActive: data.isPlaying,
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
+                    child: LayoutBuilder(
+                      builder: (context, titleConstraints) {
+                        final showFormatChip = titleConstraints.maxWidth >= 220;
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Expanded(
-                              child: Text(
-                                data.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTextStyle.subheadline.of(
-                                  context,
-                                  emphasized: true,
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    data.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTextStyle.subheadline.of(
+                                      context,
+                                      emphasized: true,
+                                    ),
+                                  ),
                                 ),
-                              ),
+                                if (showFormatChip) ...[
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    flex: 0,
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 148,
+                                      ),
+                                      child: StatusChip(
+                                        label: data.formatBadge,
+                                        tone: StatusChipTone.neutral,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: StatusChip(
-                                label: data.formatBadge,
-                                tone: StatusChipTone.primary,
+                            const SizedBox(height: 2),
+                            Text(
+                              '${data.artist} · ${data.translatedLyric}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyle.caption1.of(
+                                context,
+                                color: colorScheme.onSurfaceVariant,
                               ),
                             ),
                           ],
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${data.artist} · ${data.translatedLyric}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTextStyle.caption1.of(
-                            context,
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
+                        );
+                      },
                     ),
                   ),
                   const SizedBox(width: 8),
+                  if (onToggleFavorite != null) ...[
+                    PrismIconButton(
+                      glyph: AppGlyphs.heart,
+                      tooltip: data.isFavorite ? '取消收藏' : '加入收藏',
+                      filled: data.isFavorite,
+                      size: 32,
+                      onPressed: onToggleFavorite,
+                    ),
+                    const SizedBox(width: 4),
+                  ],
+                  if (onPreviousTrack != null) ...[
+                    PrismIconButton(
+                      glyph: AppGlyphs.skipPrevious,
+                      tooltip: '上一首',
+                      glass: true,
+                      size: 34,
+                      onPressed: onPreviousTrack,
+                    ),
+                    const SizedBox(width: 4),
+                  ],
                   PrismIconButton(
                     glyph: data.isPlaying ? AppGlyphs.pause : AppGlyphs.play,
                     tooltip: data.isPlaying ? '暂停' : '播放',
@@ -554,18 +783,17 @@ class FloatingMiniPlayer extends StatelessWidget {
                     size: 38,
                     onPressed: onTogglePlay,
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 4),
                   PrismIconButton(
                     glyph: AppGlyphs.skipNext,
                     tooltip: '下一首',
                     glass: true,
-                    size: 36,
+                    size: 34,
                     onPressed: onNextTrack,
                   ),
                 ],
               ),
             ),
-            // Isolated RepaintBoundary for high-frequency progress updates
             RepaintBoundary(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
@@ -573,49 +801,11 @@ class FloatingMiniPlayer extends StatelessWidget {
                   progress: data.progress,
                   color: colorScheme.primary,
                   trackColor: colorScheme.onSurface.opacity12,
+                  onSeekFraction: onSeekFraction,
                 ),
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _MiniArtworkThumbnail extends StatelessWidget {
-  const _MiniArtworkThumbnail({
-    required this.accentColor,
-    required this.isPlaying,
-  });
-
-  final Color accentColor;
-  final bool isPlaying;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return SizedBox.square(
-      dimension: 44,
-      child: DecoratedBox(
-        decoration: ShapeDecoration(
-          shape: AppShape.md,
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              accentColor,
-              accentColor.shiftTone(-18),
-            ],
-          ),
-        ),
-        child: Center(
-          child: GlyphIcon(
-            isPlaying ? AppGlyphs.equalizer : AppGlyphs.album,
-            size: 20,
-            color: colorScheme.onPrimary,
-            fill: 1.0,
-          ),
         ),
       ),
     );
@@ -627,34 +817,57 @@ class _SuperellipseProgressBar extends StatelessWidget {
     required this.progress,
     required this.color,
     required this.trackColor,
+    this.onSeekFraction,
   });
 
   final double progress;
   final Color color;
   final Color trackColor;
+  final ValueChanged<double>? onSeekFraction;
 
   @override
   Widget build(BuildContext context) {
     final clamped = progress.clamp(0.0, 1.0);
-    return SizedBox(
-      height: 3.5,
-      width: double.infinity,
-      child: DecoratedBox(
-        decoration: ShapeDecoration(
-          color: trackColor,
-          shape: AppShape.full,
-        ),
-        child: FractionallySizedBox(
-          alignment: Alignment.centerLeft,
-          widthFactor: clamped,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final bar = SizedBox(
+          height: 4,
+          width: double.infinity,
           child: DecoratedBox(
             decoration: ShapeDecoration(
-              color: color,
+              color: trackColor,
               shape: AppShape.full,
             ),
+            child: FractionallySizedBox(
+              alignment: Alignment.centerLeft,
+              widthFactor: clamped,
+              child: DecoratedBox(
+                decoration: ShapeDecoration(
+                  color: color,
+                  shape: AppShape.full,
+                ),
+              ),
+            ),
           ),
-        ),
-      ),
+        );
+        if (onSeekFraction == null) {
+          return bar;
+        }
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (details) {
+            if (constraints.maxWidth > 0) {
+              onSeekFraction!(
+                (details.localPosition.dx / constraints.maxWidth).clamp(0.0, 1.0),
+              );
+            }
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: bar,
+          ),
+        );
+      },
     );
   }
 }

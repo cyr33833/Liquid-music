@@ -21,15 +21,18 @@ Future<void> initRustCore({ExternalLibrary? externalLibrary}) async {
   }
   ExternalLibrary? resolved = externalLibrary;
   if (resolved == null && Platform.isWindows) {
-    for (final candidate in const [
+    final exeDir = File(Platform.resolvedExecutable).parent.path;
+    for (final candidate in <String>[
+      '$exeDir${Platform.pathSeparator}rust_core.dll',
       'rust_core.dll',
       'packages/rust_core/rust/target/release/rust_core.dll',
       'packages/rust_core/rust/target/debug/rust_core.dll',
       'rust/target/release/rust_core.dll',
       'rust/target/debug/rust_core.dll',
     ]) {
-      if (File(candidate).existsSync()) {
-        resolved = ExternalLibrary.open(File(candidate).absolute.path);
+      final file = File(candidate);
+      if (file.existsSync()) {
+        resolved = ExternalLibrary.open(file.absolute.path);
         break;
       }
     }

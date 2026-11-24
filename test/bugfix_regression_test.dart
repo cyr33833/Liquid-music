@@ -1,0 +1,307 @@
+import 'dart:io';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_player/database/library_database.dart';
+import 'package:liquid_player/main.dart';
+import 'package:liquid_player/models/track.dart';
+import 'package:liquid_player/providers/library_provider.dart';
+import 'package:liquid_player/providers/playback_provider.dart';
+import 'package:liquid_player/ui/ui.dart';
+import 'package:liquid_player/views/candidate_lookup_sheet.dart';
+import 'package:liquid_player/views/library_page.dart';
+import 'package:liquid_player/views/now_playing_modal.dart';
+import 'package:liquid_player/views/playlists_queue_page.dart';
+import 'package:liquid_player/views/settings_page.dart';
+import 'package:liquid_player/views/stats_page.dart';
+
+TrackModel _sampleTrack(int idx, String filePath) {
+  return TrackModel(
+    id: 'reg_$idx',
+    filePath: filePath,
+    parentDir: Directory(filePath).parent.path,
+    fileName: 'Track $idx.flac',
+    fileSize: 2048000,
+    modifiedMs: 1000,
+    title: 'Sample Track $idx',
+    artist: 'Artist ${idx % 2}',
+    album: 'Album ${idx % 2}',
+    genre: 'Electronic',
+    trackNumber: idx + 1,
+    year: 2024,
+    durationMs: 210000,
+    format: 'FLAC',
+    sampleRate: 96000,
+    bitDepth: 24,
+    bitrateKbps: 2800,
+    channels: 2,
+    embeddedLyrics: '[00:01.00]Hello\n[00:01.00]你好',
+    seedColorArgb: 0xFF0A84FF,
+  );
+}
+
+void main() {
+  group('Bugfix Regression: Multi-Page Navigation & Zero Overflow UI', () {
+    testWidgets(
+      'Sidebar switches cleanly between all 4 destinations without stacking showcase slabs',
+      (tester) async {
+        tester.view.physicalSize = const Size(1240, 820);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const LiquidPlayerApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(LibraryPage), findsOneWidget);
+        expect(find.byType(PlaylistsAndQueuePage), findsNothing);
+        expect(find.textContaining('玻璃实验室'), findsNothing);
+
+        await tester.tap(find.text('队列与歌单'));
+        await tester.pumpAndSettle();
+        expect(find.byType(PlaylistsAndQueuePage), findsOneWidget);
+        expect(find.byType(LibraryPage), findsNothing);
+
+        await tester.tap(find.text('听歌统计'));
+        await tester.pumpAndSettle();
+        expect(find.byType(ListeningStatsPage), findsOneWidget);
+
+        await tester.tap(find.text('设置'));
+        await tester.pumpAndSettle();
+        expect(find.byType(SettingsPage), findsOneWidget);
+
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Library Album drill-down opens album tracks and returns cleanly via Back button',
+      (tester) async {
+        tester.view.physicalSize = const Size(1240, 820);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const LiquidPlayerApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Switch browse tab to Albums
+        await tester.tap(find.text('专辑'));
+        await tester.pumpAndSettle();
+        expect(find.text('The Dark Side of the Moon'), findsOneWidget);
+
+        // Tap album card to drill down
+        await tester.tap(find.text('The Dark Side of the Moon'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('drilldown_back_btn')), findsOneWidget);
+
+        // Return via Back button
+        await tester.tap(find.byKey(const ValueKey('drilldown_back_btn')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('drilldown_back_btn')), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'NowPlayingModal and CandidateLookupPanel render with zero RenderFlex overflow at desktop & narrow widths',
+      (tester) async {
+        final track = _sampleTrack(1, 'demo://reg_1.flac');
+
+        for (final viewport in const [Size(1240, 820), Size(430, 800)]) {
+          tester.view.physicalSize = viewport;
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+
+          await tester.pumpWidget(
+            const ProviderScope(
+              child: LiquidPlayerApp(),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          // Open NowPlayingModal via FloatingMiniPlayer
+          await tester.tap(find.byType(FloatingMiniPlayer));
+          await tester.pumpAndSettle();
+          expect(find.byType(NowPlayingModal), findsOneWidget);
+          expect(tester.takeException(), isNull);
+
+          // Dismiss modal
+          await tester.tap(find.byKey(const ValueKey('now_playing_close_btn')));
+          await tester.pumpAndSettle();
+
+          // Open CandidateLookupPanel inside DialogRoute directly
+          final ctx = tester.element(find.byType(LibraryPage));
+          unawaitedNow(ctx, track);
+          await tester.pumpAndSettle();
+          expect(find.byType(CandidateLookupPanel), findsOneWidget);
+          expect(tester.takeException(), isNull);
+
+          await tester.tap(find.byKey(const ValueKey('close_candidate_sheet_btn')));
+          await tester.pump(const Duration(seconds: 2));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
+  });
+
+  group('Bugfix Regression: Playback Sleep Timer, Shuffle, Crossfade & Database Maintenance', () {
+    testWidgets(
+      'Sleep timer counts down every second and clears/pauses cleanly on expiry or cancel',
+      (tester) async {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
+        final notifier = container.read(playbackProvider.notifier);
+        notifier.setSleepTimerMinutes(1);
+
+        expect(container.read(playbackProvider).sleepTimerRemainingSeconds, 60);
+
+        await tester.pump(const Duration(seconds: 5));
+        expect(container.read(playbackProvider).sleepTimerRemainingSeconds, 55);
+
+        await tester.pump(const Duration(seconds: 56));
+        expect(container.read(playbackProvider).sleepTimerRemainingSeconds, isNull);
+        expect(container.read(playbackProvider).isPlaying, isFalse);
+
+        // Cancel test
+        notifier.setSleepTimerMinutes(15, stopAfterCurrent: true);
+        expect(container.read(playbackProvider).sleepTimerRemainingSeconds, 900);
+        expect(container.read(playbackProvider).sleepStopAfterCurrentTrack, isTrue);
+
+        notifier.cancelSleepTimer();
+        expect(container.read(playbackProvider).sleepTimerRemainingSeconds, isNull);
+        expect(container.read(playbackProvider).sleepStopAfterCurrentTrack, isFalse);
+      },
+    );
+
+    test('Shuffle mode selects a different track from queue and crossfade updates state', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final libTracks = container.read(libraryProvider).tracks;
+      expect(libTracks.length, greaterThanOrEqualTo(4));
+
+      final playback = container.read(playbackProvider.notifier);
+      playback.syncQueueFromLibrary(libTracks);
+      playback.toggleShuffle();
+      playback.setCrossfadeSeconds(4);
+
+      expect(container.read(playbackProvider).isShuffle, isTrue);
+      expect(container.read(playbackProvider).crossfadeSeconds, 4);
+
+      final initialId = container.read(playbackProvider).currentTrack?.id;
+      await playback.playNext();
+      final nextId = container.read(playbackProvider).currentTrack?.id;
+      expect(nextId, isNotNull);
+      expect(nextId, isNot(initialId));
+    });
+
+    test('LibraryDatabase supports playlist rename, directory removal, and prunes stale files', () async {
+      final tempDir = await Directory.systemTemp.createTemp('liquid_reg_db_');
+      addTearDown(() async {
+        if (tempDir.existsSync()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+
+      final aliveFile = File('${tempDir.path}/alive.flac')..writeAsStringSync('fLaC');
+      final missingPath = '${tempDir.path}/deleted.flac';
+
+      final db = LibraryDatabase(storageDirPath: tempDir.path);
+      db.addScanDirectory(tempDir.path);
+      db.upsertTrackModels([
+        _sampleTrack(1, aliveFile.path),
+        _sampleTrack(2, missingPath),
+        _sampleTrack(3, 'demo://track_0.flac'),
+      ]);
+
+      final pl = db.createPlaylist('旧歌单名称');
+      db.renamePlaylist(pl.id, '深夜无损精选', description: '已重命名');
+      expect(db.allPlaylists.single.name, '深夜无损精选');
+      expect(db.allPlaylists.single.description, '已重命名');
+
+      await db.saveToDisk();
+
+      final reloaded = LibraryDatabase(storageDirPath: tempDir.path);
+      await reloaded.loadFromDisk();
+
+      // Alive real track & demo track preserved; missing non-demo file pruned
+      expect(reloaded.getById('reg_1'), isNotNull);
+      expect(reloaded.getById('reg_2'), isNull);
+      expect(reloaded.getById('reg_3'), isNotNull);
+      expect(reloaded.allPlaylists.single.name, '深夜无损精选');
+
+      reloaded.removeScanDirectory(tempDir.path);
+      expect(reloaded.scanDirectories, isEmpty);
+    });
+  });
+}
+
+void unawaitedNow(BuildContext context, TrackModel track) {
+  final scope = ProviderScope.containerOf(context);
+  // ignore: discarded_futures
+  showCandidateLookupDialog(
+    context,
+    _ContainerRefAdapter(scope, context),
+    track,
+  );
+}
+
+class _ContainerRefAdapter implements WidgetRef {
+  _ContainerRefAdapter(this.container, this._context);
+  final ProviderContainer container;
+  final BuildContext _context;
+
+  @override
+  BuildContext get context => _context;
+
+  @override
+  bool exists(ProviderBase<Object?> provider) => container.exists(provider);
+
+  @override
+  void invalidate(ProviderOrFamily provider) => container.invalidate(provider);
+
+  @override
+  void listen<T>(
+    ProviderListenable<T> provider,
+    void Function(T? previous, T next) listener, {
+    void Function(Object error, StackTrace stackTrace)? onError,
+  }) => container.listen(provider, listener, onError: onError);
+
+  @override
+  ProviderSubscription<T> listenManual<T>(
+    ProviderListenable<T> provider,
+    void Function(T? previous, T next) listener, {
+    void Function(Object error, StackTrace stackTrace)? onError,
+    bool fireImmediately = false,
+  }) => container.listen(provider, listener, onError: onError, fireImmediately: fireImmediately);
+
+  @override
+  T read<T>(ProviderListenable<T> provider) => container.read(provider);
+
+  @override
+  T refresh<T>(Refreshable<T> provider) => container.refresh(provider);
+
+  @override
+  T watch<T>(ProviderListenable<T> provider) => container.read(provider);
+}

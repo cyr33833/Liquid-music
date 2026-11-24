@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart' show ColorScheme, Colors, Theme;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -28,6 +30,7 @@ class PressSurface extends StatefulWidget {
     this.fill,
     this.shape = AppShape.md,
     this.look = PressLook.ink,
+    this.shadows = const [],
     this.padding = EdgeInsets.zero,
     this.onPressed,
     this.onLongPress,
@@ -40,6 +43,7 @@ class PressSurface extends StatefulWidget {
   final Color? fill;
   final OutlinedBorder shape;
   final PressLook look;
+  final List<BoxShadow> shadows;
   final EdgeInsetsGeometry padding;
   final VoidCallback? onPressed;
   final VoidCallback? onLongPress;
@@ -114,6 +118,7 @@ class _PressSurfaceState extends State<PressSurface> {
       decoration: ShapeDecoration(
         color: baseFill,
         shape: resolvedShape,
+        shadows: widget.shadows,
       ),
       foregroundDecoration: ShapeDecoration(
         color: overlayColor,
@@ -223,6 +228,7 @@ class PrismCard extends StatelessWidget {
     return PressSurface(
       fill: fill,
       shape: shape ?? AppShape.all(corner),
+      shadows: level == SurfaceLevel.card ? AppShadows.card(context) : const [],
       padding: padding,
       onPressed: onPressed,
       onLongPress: onLongPress,
@@ -323,11 +329,15 @@ class PrismSection extends StatelessWidget {
         SuperellipseBox(
           color: cardLevel.colorOf(colorScheme),
           corner: AppCorner.xl,
+          shadows: cardLevel == SurfaceLevel.card
+              ? AppShadows.card(context)
+              : const [],
           clipBehavior: Clip.antiAlias,
           child: SurfaceScope(
             level: cardLevel,
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: dividedChildren,
             ),
           ),
@@ -452,6 +462,7 @@ class ConnectedSegmentBar<T> extends StatelessWidget {
     required this.selected,
     required this.labelBuilder,
     this.glyphBuilder,
+    this.scrollable = false,
     required this.onChanged,
   });
 
@@ -459,6 +470,7 @@ class ConnectedSegmentBar<T> extends StatelessWidget {
   final T selected;
   final String Function(T value) labelBuilder;
   final Glyph? Function(T value)? glyphBuilder;
+  final bool scrollable;
   final ValueChanged<T> onChanged;
 
   @override
@@ -466,23 +478,33 @@ class ConnectedSegmentBar<T> extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final containerLevel = context.raisedSurfaceLevel;
 
+    final row = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < values.length; i++) ...[
+          if (i > 0) const SizedBox(width: 4),
+          if (scrollable)
+            _buildSegment(context, values[i], colorScheme)
+          else
+            Flexible(
+              child: _buildSegment(context, values[i], colorScheme),
+            ),
+        ],
+      ],
+    );
+
     return SuperellipseBox(
       color: containerLevel.colorOf(colorScheme),
       corner: AppCorner.md,
       padding: const EdgeInsets.all(4),
       child: SurfaceScope(
         level: containerLevel,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (var i = 0; i < values.length; i++) ...[
-              if (i > 0) const SizedBox(width: 4),
-              Flexible(
-                child: _buildSegment(context, values[i], colorScheme),
-              ),
-            ],
-          ],
-        ),
+        child: scrollable
+            ? SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: row,
+              )
+            : row,
       ),
     );
   }
@@ -516,11 +538,11 @@ class ConnectedSegmentBar<T> extends StatelessWidget {
             ),
             const SizedBox(width: 6),
           ],
-          Flexible(
-            child: Text(
+          if (scrollable)
+            Text(
               labelBuilder(item),
               maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              softWrap: false,
               style: AppTextStyle.subheadline.of(
                 context,
                 emphasized: isChosen,
@@ -528,8 +550,22 @@ class ConnectedSegmentBar<T> extends StatelessWidget {
                     ? colorScheme.onPrimary
                     : colorScheme.onSurface,
               ),
+            )
+          else
+            Flexible(
+              child: Text(
+                labelBuilder(item),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTextStyle.subheadline.of(
+                  context,
+                  emphasized: isChosen,
+                  color: isChosen
+                      ? colorScheme.onPrimary
+                      : colorScheme.onSurface,
+                ),
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -742,6 +778,96 @@ class StatusChip extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Renders a track's extracted cover image in a true Superellipse container,
+/// falling back gracefully to a seed-colored gradient badge when absent.
+class TrackArtworkBox extends StatelessWidget {
+  const TrackArtworkBox({
+    super.key,
+    required this.seedColor,
+    this.artworkPath,
+    this.size = 42.0,
+    this.corner,
+    this.glyph = AppGlyphs.musicNote,
+    this.isActive = false,
+  });
+
+  final Color seedColor;
+  final String? artworkPath;
+  final double size;
+  final double? corner;
+  final Glyph glyph;
+  final bool isActive;
+
+  @override
+  Widget build(BuildContext context) {
+    final resolvedCorner = corner ?? AppCorner.fit(size);
+    final shape = AppShape.all(resolvedCorner);
+    final path = artworkPath;
+    if (path != null && path.isNotEmpty && File(path).existsSync()) {
+      return SizedBox.square(
+        dimension: size,
+        child: ClipPath(
+          clipper: ShapeBorderClipper(
+            shape: shape,
+            textDirection: Directionality.maybeOf(context),
+          ),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Image.file(
+                File(path),
+                fit: BoxFit.cover,
+                cacheWidth: (size * 2).round().clamp(64, 600),
+                errorBuilder: (_, _, _) => _fallback(shape),
+              ),
+              if (isActive)
+                ColoredBox(
+                  color: Colors.black.withValues(alpha: 0.28),
+                  child: Center(
+                    child: GlyphIcon(
+                      AppGlyphs.equalizer,
+                      size: size * 0.44,
+                      color: Colors.white,
+                      fill: 1.0,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
+    return _fallback(shape);
+  }
+
+  Widget _fallback(OutlinedBorder shape) {
+    return SizedBox.square(
+      dimension: size,
+      child: DecoratedBox(
+        decoration: ShapeDecoration(
+          shape: shape,
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              seedColor,
+              seedColor.shiftTone(-18),
+            ],
+          ),
+        ),
+        child: Center(
+          child: GlyphIcon(
+            isActive ? AppGlyphs.equalizer : glyph,
+            size: size * 0.46,
+            color: Colors.white,
+            fill: 1.0,
+          ),
+        ),
       ),
     );
   }

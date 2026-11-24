@@ -87,6 +87,27 @@ if(PLUGIN_BUNDLED_LIBRARIES)
     COMPONENT Runtime)
 endif()
 
+# Bundle prebuilt Rust core dynamic library (rust_core.dll) next to liquid_player.exe
+set(RUST_CORE_DEBUG_DLL "${CMAKE_CURRENT_SOURCE_DIR}/../packages/rust_core/rust/target/debug/rust_core.dll")
+set(RUST_CORE_RELEASE_DLL "${CMAKE_CURRENT_SOURCE_DIR}/../packages/rust_core/rust/target/release/rust_core.dll")
+if(EXISTS "${RUST_CORE_DEBUG_DLL}")
+  install(FILES "${RUST_CORE_DEBUG_DLL}"
+    DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+    CONFIGURATIONS Debug
+    COMPONENT Runtime)
+endif()
+if(EXISTS "${RUST_CORE_RELEASE_DLL}")
+  install(FILES "${RUST_CORE_RELEASE_DLL}"
+    DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+    CONFIGURATIONS Profile;Release
+    COMPONENT Runtime)
+elseif(EXISTS "${RUST_CORE_DEBUG_DLL}")
+  install(FILES "${RUST_CORE_DEBUG_DLL}"
+    DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+    CONFIGURATIONS Profile;Release
+    COMPONENT Runtime)
+endif()
+
 # Copy the native assets provided by the build.dart from all packages.
 set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/windows/")
 install(DIRECTORY "${NATIVE_ASSETS_DIR}"

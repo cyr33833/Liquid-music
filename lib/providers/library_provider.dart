@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -98,7 +99,9 @@ class LibraryState {
 }
 
 final libraryDatabaseProvider = Provider<LibraryDatabase>((ref) {
-  return LibraryDatabase();
+  return LibraryDatabase(
+    storageDirPath: LibraryDatabase.resolveDefaultStorageDir(),
+  );
 });
 
 class LibraryNotifier extends Notifier<LibraryState> {
@@ -214,6 +217,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
   void toggleFavorite(String trackId) {
     _db.toggleFavorite(trackId);
     _refreshFromDb();
+    unawaited(_db.saveToDisk());
   }
 
   void upsertCustomTracks(List<TrackModel> models) {
@@ -230,44 +234,102 @@ class LibraryNotifier extends Notifier<LibraryState> {
   void notifyPlaybackRecorded(String trackId) {
     _db.recordPlayback(trackId);
     _refreshFromDb();
+    unawaited(_db.saveToDisk());
   }
 
   PlaylistModel createPlaylist(String name, {String description = ''}) {
     final pl = _db.createPlaylist(name, description: description);
     _refreshFromDb();
+    unawaited(_db.saveToDisk());
     return pl;
+  }
+
+  void renamePlaylist(
+    String playlistId,
+    String newName, {
+    String? description,
+  }) {
+    _db.renamePlaylist(playlistId, newName, description: description);
+    _refreshFromDb();
+    unawaited(_db.saveToDisk());
   }
 
   void deletePlaylist(String playlistId) {
     _db.deletePlaylist(playlistId);
     _refreshFromDb();
+    unawaited(_db.saveToDisk());
   }
 
   void addTrackToPlaylist(String playlistId, String trackId) {
     _db.addTrackToPlaylist(playlistId, trackId);
     _refreshFromDb();
+    unawaited(_db.saveToDisk());
   }
 
   void removeTrackFromPlaylist(String playlistId, String trackId) {
     _db.removeTrackFromPlaylist(playlistId, trackId);
     _refreshFromDb();
+    unawaited(_db.saveToDisk());
   }
 
   void reorderPlaylistTracks(String playlistId, int oldIndex, int newIndex) {
     _db.reorderPlaylistTracks(playlistId, oldIndex, newIndex);
     _refreshFromDb();
+    unawaited(_db.saveToDisk());
+  }
+
+  void removeScanDirectory(String dirPath) {
+    _db.removeScanDirectory(dirPath);
+    _refreshFromDb();
+    unawaited(_db.saveToDisk());
   }
 
   List<TrackModel> getPlaylistTracks(String playlistId) =>
       _db.resolvePlaylistTracks(playlistId);
 
-  List<AlbumSummary> get albums => _db.buildAlbumSummaries();
+  List<AlbumSummary> get albums {
+    final query = state.searchQuery.trim().toLowerCase();
+    final list = _db.buildAlbumSummaries();
+    if (query.isEmpty) return list;
+    return list
+        .where(
+          (a) =>
+              a.title.toLowerCase().contains(query) ||
+              a.artist.toLowerCase().contains(query),
+        )
+        .toList();
+  }
 
-  List<ArtistSummary> get artists => _db.buildArtistSummaries();
+  List<ArtistSummary> get artists {
+    final query = state.searchQuery.trim().toLowerCase();
+    final list = _db.buildArtistSummaries();
+    if (query.isEmpty) return list;
+    return list
+        .where((a) => a.name.toLowerCase().contains(query))
+        .toList();
+  }
 
-  List<GenreSummary> get genres => _db.buildGenreSummaries();
+  List<GenreSummary> get genres {
+    final query = state.searchQuery.trim().toLowerCase();
+    final list = _db.buildGenreSummaries();
+    if (query.isEmpty) return list;
+    return list
+        .where((g) => g.name.toLowerCase().contains(query))
+        .toList();
+  }
 
-  List<FolderSummary> get folders => _db.buildFolderSummaries();
+  List<FolderSummary> get folders {
+    final query = state.searchQuery.trim().toLowerCase();
+    final list = _db.buildFolderSummaries();
+    if (query.isEmpty) return list;
+    return list
+        .where(
+          (f) =>
+              f.folderName.toLowerCase().contains(query) ||
+              f.path.toLowerCase().contains(query),
+        )
+        .toList();
+  }
 
   ListeningStatsSummary get statsSummary => _db.buildStatsSummary();
 
@@ -286,20 +348,67 @@ class LibraryNotifier extends Notifier<LibraryState> {
 
   String? detectDefaultMusicDirectory() {
     try {
-      final current = Directory.current;
-      final candidates = [
-        p.normalize(p.join(current.path, '..', '音乐', 'My_music')),
-        p.normalize(p.join(current.path, '..', '音乐')),
+      final roots = <Directory>[
+        Directory.current,
+        File(Platform.resolvedExecutable).parent,
       ];
-      for (final candidate in candidates) {
-        if (Directory(candidate).existsSync()) {
-          return candidate;
+      for (final root in roots) {
+        var cursor = root.absolute;
+        for (var depth = 0; depth < 7; depth++) {
+          for (final sub in <List<String>>[
+            const ['音乐', 'My_music'],
+            const ['音乐'],
+          ]) {
+            final probe = Directory(p.normalize(p.joinAll([cursor.path, ...sub])));
+            if (probe.existsSync()) {
+              return probe.path;
+            }
+          }
+          final parent = cursor.parent;
+          if (parent.path == cursor.path) break;
+          cursor = parent;
+        }
+      }
+      final userHome =
+          Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'];
+      if (userHome != null && userHome.isNotEmpty) {
+        final systemMusic = Directory(p.join(userHome, 'Music'));
+        if (systemMusic.existsSync()) {
+          final audioExists = systemMusic
+              .listSync()
+              .whereType<File>()
+              .any((f) {
+                final lower = f.path.toLowerCase();
+                return lower.endsWith('.flac') ||
+                    lower.endsWith('.mp3') ||
+                    lower.endsWith('.wav') ||
+                    lower.endsWith('.m4a');
+              });
+          if (audioExists) return systemMusic.path;
         }
       }
     } catch (_) {
       // Ignore filesystem errors in restricted environments
     }
     return null;
+  }
+
+  /// Loads persisted local tracks/playlists/favorites and automatically scans
+  /// the detected music directory when no real tracks are indexed yet.
+  Future<List<TrackModel>> bootstrapLibraryAndAutoScan() async {
+    await _db.loadFromDisk();
+    _refreshFromDb();
+
+    final hasReal = _db.allTracks.any((t) => !t.filePath.startsWith('demo://'));
+    if (hasReal) {
+      return state.tracks;
+    }
+
+    final detectedDir = detectDefaultMusicDirectory();
+    if (detectedDir != null && isRustCoreInitialized) {
+      await scanLocalDirectory(detectedDir);
+    }
+    return state.tracks;
   }
 
   Future<int> scanLocalDirectory(
@@ -325,8 +434,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
 
     try {
       final resolvedCacheDir =
-          artworkCacheDir ??
-          p.join(Directory.systemTemp.path, 'liquid_player_art_cache');
+          artworkCacheDir ?? LibraryDatabase.resolveDefaultArtworkCacheDir();
 
       final summary = await scanDirectory(
         rootDir: trimmed,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart' show Brightness, Color, ColorScheme, Them
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rust_core/rust_core.dart';
 
+import '../core/window/desktop_window_controller.dart';
 import '../ui/ui.dart';
 
 enum LyricsDisplayMode {
@@ -96,13 +97,15 @@ const List<DemoTrackSpec> kDemoLosslessTracks = [
 class AppUiState {
   const AppUiState({
     this.glassMode = LiquidGlassMode.standard,
-    this.themeMode = ThemeMode.dark,
+    this.themeMode = ThemeMode.system,
     this.colorStyle = ColorStyle.vivid,
     this.isPureBlack = false,
-    this.sidebarTranslucent = true,
+    this.sidebarTranslucent = false,
+    this.sidebarExpanded = true,
+    this.alwaysOnTop = false,
     this.selectedNavIndex = 0,
     this.activeTrackIndex = 0,
-    this.isPlaying = true,
+    this.isPlaying = false,
     this.lyricsDisplayMode = LyricsDisplayMode.bilingual,
     this.customSeedColorOverride,
   });
@@ -112,6 +115,8 @@ class AppUiState {
   final ColorStyle colorStyle;
   final bool isPureBlack;
   final bool sidebarTranslucent;
+  final bool sidebarExpanded;
+  final bool alwaysOnTop;
   final int selectedNavIndex;
   final int activeTrackIndex;
   final bool isPlaying;
@@ -136,6 +141,8 @@ class AppUiState {
     ColorStyle? colorStyle,
     bool? isPureBlack,
     bool? sidebarTranslucent,
+    bool? sidebarExpanded,
+    bool? alwaysOnTop,
     int? selectedNavIndex,
     int? activeTrackIndex,
     bool? isPlaying,
@@ -149,6 +156,8 @@ class AppUiState {
       colorStyle: colorStyle ?? this.colorStyle,
       isPureBlack: isPureBlack ?? this.isPureBlack,
       sidebarTranslucent: sidebarTranslucent ?? this.sidebarTranslucent,
+      sidebarExpanded: sidebarExpanded ?? this.sidebarExpanded,
+      alwaysOnTop: alwaysOnTop ?? this.alwaysOnTop,
       selectedNavIndex: selectedNavIndex ?? this.selectedNavIndex,
       activeTrackIndex: activeTrackIndex ?? this.activeTrackIndex,
       isPlaying: isPlaying ?? this.isPlaying,
@@ -182,6 +191,16 @@ class AppUiNotifier extends Notifier<AppUiState> {
 
   void toggleSidebarTranslucent(bool value) {
     state = state.copyWith(sidebarTranslucent: value);
+  }
+
+  void toggleSidebarExpanded() {
+    state = state.copyWith(sidebarExpanded: !state.sidebarExpanded);
+  }
+
+  Future<void> toggleAlwaysOnTop() async {
+    final next = !state.alwaysOnTop;
+    state = state.copyWith(alwaysOnTop: next);
+    await DesktopWindowController.setAlwaysOnTop(next);
   }
 
   void selectDestination(int index) {

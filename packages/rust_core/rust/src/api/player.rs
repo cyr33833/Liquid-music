@@ -228,17 +228,61 @@ fn run_audio_worker(rx: mpsc::Receiver<AudioCommand>) {
                 }
             }
             AudioCommand::Play => {
-                let mut st = lock_state();
-                if st.snapshot.current_path.is_some() && !st.snapshot.is_playing {
-                    if let Some(ref sink) = active_sink {
-                        sink.play();
+                let mut reload_path: Option<(String, u64)> = None;
+                {
+                    let mut st = lock_state();
+                    if st.snapshot.current_path.is_some() && !st.snapshot.is_playing {
+                        let sink_exhausted = active_sink
+                            .as_ref()
+                            .map(|s| s.empty())
+                            .unwrap_or(false);
+                        if st.snapshot.is_completed || sink_exhausted {
+                            if let Some(ref path) = st.snapshot.current_path {
+                                reload_path = Some((path.clone(), st.snapshot.duration_ms));
+                            }
+                        } else {
+                            if let Some(ref sink) = active_sink {
+                                sink.play();
+                            }
+                            st.snapshot.is_playing = true;
+                            st.snapshot.is_completed = false;
+                            st.anchor_instant = Some(Instant::now());
+                        }
                     }
-                    if st.snapshot.is_completed {
+                }
+                if let Some((path, dur)) = reload_path {
+                    if let Some(old_sink) = active_sink.take() {
+                        old_sink.stop();
+                    }
+                    let mut st = lock_state();
+                    let volume = st.snapshot.volume;
+                    let speed = st.snapshot.speed;
+                    if let Some((_, ref handle)) = stream_pair {
+                        if let Ok(file) = File::open(&path) {
+                            if let Ok(decoder) = Decoder::new(BufReader::new(file)) {
+                                if let Ok(sink) = Sink::try_new(handle) {
+                                    sink.set_volume(volume);
+                                    sink.set_speed(speed);
+                                    sink.append(decoder);
+                                    sink.play();
+                                    active_sink = Some(sink);
+                                    st.anchor_position_ms = 0;
+                                    st.snapshot.position_ms = 0;
+                                    st.snapshot.duration_ms = dur;
+                                    st.snapshot.is_playing = true;
+                                    st.snapshot.is_completed = false;
+                                    st.anchor_instant = Some(Instant::now());
+                                }
+                            }
+                        }
+                    } else {
                         st.anchor_position_ms = 0;
+                        st.snapshot.position_ms = 0;
+                        st.snapshot.duration_ms = dur;
+                        st.snapshot.is_playing = true;
                         st.snapshot.is_completed = false;
+                        st.anchor_instant = Some(Instant::now());
                     }
-                    st.snapshot.is_playing = true;
-                    st.anchor_instant = Some(Instant::now());
                 }
             }
             AudioCommand::Pause => {

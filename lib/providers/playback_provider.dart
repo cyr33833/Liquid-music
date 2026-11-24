@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -290,12 +291,19 @@ final audioPlaybackEngineProvider = Provider<AudioPlaybackEngine>((ref) {
 
 class PlaybackNotifier extends Notifier<PlaybackState> {
   Timer? _pollTimer;
+  Timer? _sleepTimer;
+  final List<int> _playHistory = <int>[];
+  final math.Random _random = math.Random();
+  bool _crossfadeAttenuated = false;
 
   AudioPlaybackEngine get _engine => ref.read(audioPlaybackEngineProvider);
 
   @override
   PlaybackState build() {
-    ref.onDispose(_stopPollTimer);
+    ref.onDispose(() {
+      _stopPollTimer();
+      _stopSleepTimer();
+    });
     final initialTracks = ref.read(libraryProvider).tracks;
     final firstTrack = initialTracks.firstOrNull;
     return PlaybackState(
@@ -319,6 +327,39 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
   void _stopPollTimer() {
     _pollTimer?.cancel();
     _pollTimer = null;
+  }
+
+  void _stopSleepTimer() {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+  }
+
+  void _startSleepTimer() {
+    _stopSleepTimer();
+    _sleepTimer = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => unawaited(_tickSleepTimer()),
+    );
+  }
+
+  Future<void> _tickSleepTimer() async {
+    final remaining = state.sleepTimerRemainingSeconds;
+    if (remaining == null) {
+      _stopSleepTimer();
+      return;
+    }
+    if (remaining <= 1) {
+      _stopSleepTimer();
+      _stopPollTimer();
+      await _engine.pause();
+      state = state.copyWith(
+        isPlaying: false,
+        clearSleepTimer: true,
+        sleepStopAfterCurrentTrack: false,
+      );
+      return;
+    }
+    state = state.copyWith(sleepTimerRemainingSeconds: remaining - 1);
   }
 
   void syncQueueFromLibrary(List<TrackModel> tracks) {
@@ -410,18 +451,34 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       cancelSleepTimer();
       return;
     }
-    state = state.copyWith(
-      sleepTimerRemainingSeconds: minutes != null ? minutes * 60 : null,
-      clearSleepTimer: minutes == null,
-      sleepStopAfterCurrentTrack: stopAfterCurrent,
-    );
+    if (minutes != null && minutes > 0) {
+      state = state.copyWith(
+        sleepTimerRemainingSeconds: minutes * 60,
+        sleepStopAfterCurrentTrack: stopAfterCurrent,
+      );
+      _startSleepTimer();
+    } else {
+      _stopSleepTimer();
+      state = state.copyWith(
+        clearSleepTimer: true,
+        sleepStopAfterCurrentTrack: stopAfterCurrent,
+      );
+    }
   }
 
   void cancelSleepTimer() {
+    _stopSleepTimer();
     state = state.copyWith(
       clearSleepTimer: true,
       sleepStopAfterCurrentTrack: false,
     );
+  }
+
+  void clearUpcomingQueue() {
+    final current = state.currentTrack;
+    if (current == null || state.queue.length <= 1) return;
+    _playHistory.clear();
+    state = state.copyWith(queue: <TrackModel>[current], currentIndex: 0);
   }
 
   Future<void> playTrack(
@@ -434,11 +491,29 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     final effectiveQueue = index >= 0 ? queue : <TrackModel>[track, ...queue];
     if (index < 0) index = 0;
 
+    if (newQueue != null) {
+      _playHistory.clear();
+    } else if (state.queue.isNotEmpty &&
+        state.currentIndex >= 0 &&
+        state.currentIndex < state.queue.length &&
+        state.currentIndex != index) {
+      _playHistory.add(state.currentIndex);
+      if (_playHistory.length > 50) {
+        _playHistory.removeAt(0);
+      }
+    }
+
+    if (_crossfadeAttenuated) {
+      _crossfadeAttenuated = false;
+      await _engine.setVolume(state.volume);
+    }
+
     ref.read(appUiProvider.notifier).setCustomSeedColor(track.seedColor);
     ref.read(libraryProvider.notifier).notifyPlaybackRecorded(track.id);
 
     try {
       final snap = await _engine.loadAndPlay(track);
+      await _engine.setVolume(state.volume);
       state = state.copyWith(
         queue: effectiveQueue,
         currentIndex: index,
@@ -474,7 +549,9 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       final track = state.currentTrack;
       if (track == null) return;
       final snap = await _engine.getSnapshot();
-      if (snap.currentPath == null || snap.currentPath != track.filePath) {
+      if (snap.isCompleted ||
+          snap.currentPath == null ||
+          snap.currentPath != track.filePath) {
         await playTrack(track, enablePolling: enablePolling);
         return;
       }
@@ -492,7 +569,14 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
 
   Future<void> playNext({bool enablePolling = true}) async {
     if (state.queue.isEmpty) return;
-    final nextIndex = (state.currentIndex + 1) % state.queue.length;
+    int nextIndex;
+    if (state.isShuffle && state.queue.length > 1) {
+      do {
+        nextIndex = _random.nextInt(state.queue.length);
+      } while (nextIndex == state.currentIndex);
+    } else {
+      nextIndex = (state.currentIndex + 1) % state.queue.length;
+    }
     await playTrack(
       state.queue[nextIndex],
       enablePolling: enablePolling,
@@ -505,8 +589,13 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       await seekTo(0);
       return;
     }
-    final prevIndex =
-        (state.currentIndex - 1 + state.queue.length) % state.queue.length;
+    int prevIndex;
+    if (state.isShuffle && _playHistory.isNotEmpty) {
+      prevIndex = _playHistory.removeLast().clamp(0, state.queue.length - 1);
+    } else {
+      prevIndex =
+          (state.currentIndex - 1 + state.queue.length) % state.queue.length;
+    }
     await playTrack(
       state.queue[prevIndex],
       enablePolling: enablePolling,
@@ -575,6 +664,10 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
   Future<void> refreshSnapshot() async {
     final snap = await _engine.getSnapshot();
     if (snap.isCompleted) {
+      if (_crossfadeAttenuated) {
+        _crossfadeAttenuated = false;
+        await _engine.setVolume(state.volume);
+      }
       if (state.sleepStopAfterCurrentTrack) {
         _stopPollTimer();
         await _engine.pause();
@@ -594,6 +687,20 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
         return;
       }
       _stopPollTimer();
+    } else if (snap.isPlaying &&
+        !state.gaplessEnabled &&
+        state.crossfadeSeconds > 0 &&
+        snap.durationMs > state.crossfadeSeconds * 1000) {
+      final remainingMs = snap.durationMs - snap.positionMs;
+      final fadeWindowMs = state.crossfadeSeconds * 1000;
+      if (remainingMs > 0 && remainingMs <= fadeWindowMs) {
+        final factor = (remainingMs / fadeWindowMs).clamp(0.08, 1.0);
+        _crossfadeAttenuated = true;
+        await _engine.setVolume(state.volume * factor);
+      } else if (_crossfadeAttenuated) {
+        _crossfadeAttenuated = false;
+        await _engine.setVolume(state.volume);
+      }
     }
     state = state.copyWith(
       isPlaying: snap.isPlaying,

@@ -20,6 +20,34 @@ class LibraryDatabase {
   final Map<String, PlaylistModel> _playlistsById = <String, PlaylistModel>{};
   final List<String> _scanDirectories = <String>[];
 
+  static String? resolveDefaultStorageDir() {
+    try {
+      if (Platform.isWindows) {
+        final localAppData = Platform.environment['LOCALAPPDATA'];
+        if (localAppData != null && localAppData.trim().isNotEmpty) {
+          return p.join(localAppData, 'LiquidPlayer');
+        }
+        final profile = Platform.environment['USERPROFILE'];
+        if (profile != null && profile.trim().isNotEmpty) {
+          return p.join(profile, '.liquid_player');
+        }
+      }
+      final home = Platform.environment['HOME'];
+      if (home != null && home.trim().isNotEmpty) {
+        return p.join(home, '.liquid_player');
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static String resolveDefaultArtworkCacheDir() {
+    final storage = resolveDefaultStorageDir();
+    if (storage != null) {
+      return p.join(storage, 'artwork_cache');
+    }
+    return p.join(Directory.systemTemp.path, 'liquid_player_art_cache');
+  }
+
   List<TrackModel> get allTracks =>
       sortTracks(_tracksById.values.toList(), TrackSortOption.artistAndAlbum);
 
@@ -302,6 +330,22 @@ class LibraryDatabase {
     _playlistsById.remove(playlistId);
   }
 
+  PlaylistModel? renamePlaylist(
+    String playlistId,
+    String newName, {
+    String? description,
+  }) {
+    final existing = _playlistsById[playlistId];
+    if (existing == null) return null;
+    final updated = existing.copyWith(
+      name: newName.trim().isEmpty ? existing.name : newName.trim(),
+      description: description?.trim() ?? existing.description,
+      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    _playlistsById[playlistId] = updated;
+    return updated;
+  }
+
   PlaylistModel? addTrackToPlaylist(String playlistId, String trackId) {
     final existing = _playlistsById[playlistId];
     if (existing == null) return null;
@@ -366,6 +410,11 @@ class LibraryDatabase {
     }
   }
 
+  void removeScanDirectory(String dirPath) {
+    final normalized = p.normalize(dirPath);
+    _scanDirectories.remove(normalized);
+  }
+
   /// Upserts scanned tracks while preserving existing user state (`isFavorite`,
   /// `playCount`, `lastPlayedMs`). Removes virtual `demo://` placeholder entries
   /// once real local audio files are indexed.
@@ -427,6 +476,11 @@ class LibraryDatabase {
       for (final item in tracksJson) {
         if (item is Map<String, dynamic>) {
           final track = TrackModel.fromJson(item);
+          // Skip stale non-demo file entries if the backing file no longer exists
+          if (!track.filePath.startsWith('demo://') &&
+              !File(track.filePath).existsSync()) {
+            continue;
+          }
           _tracksById[track.id] = track;
         }
       }

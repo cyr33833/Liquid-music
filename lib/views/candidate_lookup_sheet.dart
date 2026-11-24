@@ -1,7 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart'
     show
         DialogRoute,
         InputDecoration,
+        Material,
+        MaterialType,
         TextField,
         Theme;
 import 'package:flutter/widgets.dart';
@@ -307,6 +311,31 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
   late final TextEditingController _artistQueryController;
   bool _showInlineCredentialEditor = false;
 
+  Future<void> _pickLocalFile({
+    required String title,
+    required String filter,
+    required Future<bool> Function(String path) onChosen,
+  }) async {
+    if (!Platform.isWindows) return;
+    try {
+      final script =
+          'Add-Type -AssemblyName System.Windows.Forms; '
+          '\$d = New-Object System.Windows.Forms.OpenFileDialog; '
+          '\$d.Title = "$title"; '
+          '\$d.Filter = "$filter"; '
+          'if (\$d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { '
+          'Write-Output \$d.FileName }';
+      final res = await Process.run(
+        'powershell',
+        ['-NoProfile', '-STA', '-Command', script],
+      );
+      final filePath = res.stdout.toString().trim();
+      if (filePath.isNotEmpty && mounted) {
+        await onChosen(filePath);
+      }
+    } catch (_) {}
+  }
+
   @override
   void initState() {
     super.initState();
@@ -360,16 +389,18 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
       child: Builder(
         builder: (elevatedContext) {
           final colorScheme = Theme.of(elevatedContext).colorScheme;
-          return LiquidGlassPane(
-            style: LiquidGlassStyle.alert(colorScheme),
-            corner: AppCorner.alert,
-            padding: const EdgeInsets.all(20),
-            interactiveGlow: true,
-            child: SingleChildScrollView(
+          return Material(
+            type: MaterialType.transparency,
+            child: LiquidGlassPane(
+              style: LiquidGlassStyle.alert(colorScheme),
+              corner: AppCorner.alert,
+              padding: const EdgeInsets.all(20),
+              interactiveGlow: true,
+              child: SingleChildScrollView(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Header
+                  // Overflow-free responsive header
                   Row(
                     children: [
                       GlyphIcon(
@@ -403,6 +434,22 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
                           ],
                         ),
                       ),
+                      if (widget.onClose != null) ...[
+                        const SizedBox(width: 8),
+                        PrismIconButton(
+                          key: const ValueKey('close_candidate_sheet_btn'),
+                          glyph: AppGlyphs.close,
+                          tooltip: '关闭',
+                          onPressed: widget.onClose,
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
                       PrismButton(
                         label: _showInlineCredentialEditor
                             ? '收起火山密钥'
@@ -415,13 +462,33 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
                           });
                         },
                       ),
-                      if (widget.onClose != null) ...[
-                        const SizedBox(width: 8),
-                        PrismIconButton(
-                          key: const ValueKey('close_candidate_sheet_btn'),
-                          glyph: AppGlyphs.close,
-                          tooltip: '关闭',
-                          onPressed: widget.onClose,
+                      if (Platform.isWindows) ...[
+                        PrismButton(
+                          label: '导入本地 .lrc',
+                          glyph: AppGlyphs.lyrics,
+                          onPressed: () {
+                            _ignoreFuture(
+                              _pickLocalFile(
+                                title: '选择本地 .lrc 歌词文件',
+                                filter: 'LRC 歌词 (*.lrc;*.txt)|*.lrc;*.txt',
+                                onChosen: notifier.importLocalLyricsFile,
+                              ),
+                            );
+                          },
+                        ),
+                        PrismButton(
+                          label: '导入本地封面',
+                          glyph: AppGlyphs.album,
+                          onPressed: () {
+                            _ignoreFuture(
+                              _pickLocalFile(
+                                title: '选择本地封面图片',
+                                filter:
+                                    '图片文件 (*.jpg;*.jpeg;*.png;*.webp)|*.jpg;*.jpeg;*.png;*.webp',
+                                onChosen: notifier.importLocalCoverFile,
+                              ),
+                            );
+                          },
                         ),
                       ],
                     ],
@@ -806,6 +873,7 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
                 ],
               ),
             ),
+            ),
           );
         },
       ),
@@ -860,26 +928,26 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
                     color: cs.onSurfaceVariant,
                   ),
                 ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    StatusChip(
+                      label: candidate.source,
+                      tone: StatusChipTone.primary,
+                    ),
+                    StatusChip(
+                      label: candidate.hasSyncedLyrics ? '逐行时间轴' : '纯文本',
+                      tone: candidate.hasSyncedLyrics
+                          ? StatusChipTone.success
+                          : StatusChipTone.warning,
+                    ),
+                    _buildDurationDeltaChip(deltaSec),
+                  ],
+                ),
               ],
             ),
-          ),
-          const SizedBox(width: 8),
-          Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            children: [
-              StatusChip(
-                label: candidate.source,
-                tone: StatusChipTone.primary,
-              ),
-              StatusChip(
-                label: candidate.hasSyncedLyrics ? '逐行时间轴' : '纯文本',
-                tone: candidate.hasSyncedLyrics
-                    ? StatusChipTone.success
-                    : StatusChipTone.warning,
-              ),
-              _buildDurationDeltaChip(deltaSec),
-            ],
           ),
         ],
       ),
@@ -948,26 +1016,26 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
                     color: cs.onSurfaceVariant,
                   ),
                 ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    StatusChip(
+                      label: candidate.source,
+                      tone: StatusChipTone.primary,
+                    ),
+                    StatusChip(
+                      label: candidate.hasCoverArt ? '含高清封面' : '仅标签',
+                      tone: candidate.hasCoverArt
+                          ? StatusChipTone.success
+                          : StatusChipTone.warning,
+                    ),
+                    _buildDurationDeltaChip(deltaSec),
+                  ],
+                ),
               ],
             ),
-          ),
-          const SizedBox(width: 8),
-          Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            children: [
-              StatusChip(
-                label: candidate.source,
-                tone: StatusChipTone.primary,
-              ),
-              StatusChip(
-                label: candidate.hasCoverArt ? '含高清封面' : '仅标签',
-                tone: candidate.hasCoverArt
-                    ? StatusChipTone.success
-                    : StatusChipTone.warning,
-              ),
-              _buildDurationDeltaChip(deltaSec),
-            ],
           ),
         ],
       ),
@@ -997,12 +1065,16 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
             color: selected ? cs.onPrimaryContainer : cs.onSurfaceVariant,
           ),
           const SizedBox(width: 6),
-          Text(
-            label,
-            style: AppTextStyle.caption1.of(
-              context,
-              emphasized: selected,
-              color: selected ? cs.onPrimaryContainer : cs.onSurfaceVariant,
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyle.caption1.of(
+                context,
+                emphasized: selected,
+                color: selected ? cs.onPrimaryContainer : cs.onSurfaceVariant,
+              ),
             ),
           ),
         ],

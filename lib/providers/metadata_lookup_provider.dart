@@ -390,6 +390,67 @@ class MetadataLookupNotifier extends Notifier<MetadataLookupState> {
     state = state.copyWith(previewLyricsText: newLyrics);
   }
 
+  /// Imports a local `.lrc` / `.txt` lyrics file into the live preview buffer
+  /// so users can translate or inject local lyrics directly.
+  Future<bool> importLocalLyricsFile(String filePath) async {
+    final trimmed = filePath.trim();
+    if (trimmed.isEmpty) return false;
+    final file = File(trimmed);
+    if (!file.existsSync()) {
+      state = state.copyWith(
+        lastStatusMessage: '未找到本地歌词文件: $trimmed',
+        hasError: true,
+      );
+      return false;
+    }
+    try {
+      final content = await file.readAsString();
+      state = state.copyWith(
+        previewLyricsText: content,
+        lastStatusMessage: '已导入本地歌词文件: ${p.basename(trimmed)}',
+        hasError: false,
+      );
+      return true;
+    } catch (e) {
+      state = state.copyWith(
+        lastStatusMessage: '读取本地歌词失败: $e',
+        hasError: true,
+      );
+      return false;
+    }
+  }
+
+  /// Imports a local `.png` / `.jpg` / `.jpeg` / `.webp` cover image file into
+  /// the live preview buffer for atomic FLAC `METADATA_BLOCK_PICTURE` injection.
+  Future<bool> importLocalCoverFile(String filePath) async {
+    final trimmed = filePath.trim();
+    if (trimmed.isEmpty) return false;
+    final file = File(trimmed);
+    if (!file.existsSync()) {
+      state = state.copyWith(
+        lastStatusMessage: '未找到本地封面图片: $trimmed',
+        hasError: true,
+      );
+      return false;
+    }
+    try {
+      final bytes = await file.readAsBytes();
+      state = state.copyWith(
+        previewCoverBytes: bytes,
+        lastStatusMessage:
+            '已导入本地封面: ${p.basename(trimmed)} (${(bytes.length / 1024).toStringAsFixed(0)} KB)',
+        hasError: false,
+      );
+      return true;
+    } catch (e) {
+      state = state.copyWith(
+        lastStatusMessage: '读取本地封面失败: $e',
+        hasError: true,
+      );
+      return false;
+    }
+  }
+
   void setInjectCoverArt(bool enabled) {
     state = state.copyWith(injectCoverArt: enabled);
   }

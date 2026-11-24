@@ -1,8 +1,15 @@
-import 'package:flutter/material.dart' show Brightness, MaterialApp, Scaffold, ThemeData;
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart'
+    show Brightness, MaterialApp, Scaffold, ThemeData, ThemeMode;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rust_core/rust_core.dart';
 
+import 'core/window/desktop_window_controller.dart';
+import 'providers/library_provider.dart';
+import 'providers/playback_provider.dart';
 import 'providers/theme_provider.dart';
 import 'ui/ui.dart';
 import 'views/showcase_page.dart';
@@ -12,7 +19,7 @@ Future<void> main() async {
   try {
     await initRustCore();
   } catch (_) {
-    // Allows pure UI preview even if the native dynamic library is not bundled yet.
+    // Allows UI preview if the native dynamic library is not bundled.
   }
   runApp(
     const ProviderScope(
@@ -21,12 +28,58 @@ Future<void> main() async {
   );
 }
 
-class LiquidPlayerApp extends ConsumerWidget {
+class LiquidPlayerApp extends ConsumerStatefulWidget {
   const LiquidPlayerApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<LiquidPlayerApp> createState() => _LiquidPlayerAppState();
+}
+
+class _LiquidPlayerAppState extends ConsumerState<LiquidPlayerApp> {
+  bool? _lastSyncedDark;
+
+  @override
+  void initState() {
+    super.initState();
+    final isFlutterTest = Platform.environment.containsKey('FLUTTER_TEST');
+    if (!isFlutterTest) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(_bootstrapDesktopLibrary());
+      });
+    }
+  }
+
+  Future<void> _bootstrapDesktopLibrary() async {
+    if (!mounted) return;
+    final libNotifier = ref.read(libraryProvider.notifier);
+    final tracks = await libNotifier.bootstrapLibraryAndAutoScan();
+    if (!mounted || tracks.isEmpty) return;
+
+    final playbackNotifier = ref.read(playbackProvider.notifier);
+    playbackNotifier.syncQueueFromLibrary(tracks);
+    final active = ref.read(playbackProvider).currentTrack ?? tracks.first;
+    ref.read(appUiProvider.notifier).setCustomSeedColor(active.seedColor);
+  }
+
+  void _syncNativeWindowTheme(ThemeMode mode, Brightness platformBrightness) {
+    if (!DesktopWindowController.isSupported) return;
+    final isDark = switch (mode) {
+      ThemeMode.dark => true,
+      ThemeMode.light => false,
+      ThemeMode.system => platformBrightness == Brightness.dark,
+    };
+    if (_lastSyncedDark != isDark) {
+      _lastSyncedDark = isDark;
+      unawaited(DesktopWindowController.setTheme(isDark: isDark));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final uiState = ref.watch(appUiProvider);
+    final platformBrightness = MediaQuery.platformBrightnessOf(context);
+    _syncNativeWindowTheme(uiState.themeMode, platformBrightness);
+
     final lightScheme = uiState.schemeFor(Brightness.light);
     final darkScheme = uiState.schemeFor(Brightness.dark);
 

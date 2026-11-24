@@ -99,13 +99,13 @@ ColorScheme seededColorScheme({
     clampDouble(tone / 100.0, 0.0, 1.0),
   ).toColor();
 
-  final surfaceTone = dark ? 6.0 : 96.0;
-  final cardTone = dark ? 15.0 : 98.5;
-  final blockTone = dark ? 21.0 : 94.0;
-  final insetTone = dark ? 27.0 : 89.5;
-  final lowTone = dark ? 10.5 : 95.5;
+  final surfaceTone = dark ? 6.0 : 95.5;
+  final cardTone = dark ? 15.0 : 99.0;
+  final blockTone = dark ? 21.0 : 94.5;
+  final insetTone = dark ? 27.0 : 91.0;
+  final lowTone = dark ? 10.5 : 96.0;
   final lowestTone = dark ? 4.0 : 100.0;
-  final dimTone = dark ? 6.0 : 87.0;
+  final dimTone = dark ? 6.0 : 88.0;
 
   final baseScheme = ColorScheme(
     brightness: brightness,
@@ -134,7 +134,7 @@ ColorScheme seededColorScheme({
     surfaceDim: toneColor(dimTone, surfaceSat),
     surfaceContainerLowest: toneColor(lowestTone, paperSat),
     surfaceContainerLow: toneColor(lowTone, surfaceSat),
-    surfaceContainer: toneColor(dark ? cardTone : 94.0, surfaceSat),
+    surfaceContainer: toneColor(dark ? cardTone : 94.5, surfaceSat),
     surfaceContainerHigh: toneColor(blockTone, surfaceSat),
     surfaceContainerHighest: toneColor(insetTone, surfaceSat),
     outline: toneColor(dark ? 54.0 : 52.0, surfaceSat),
