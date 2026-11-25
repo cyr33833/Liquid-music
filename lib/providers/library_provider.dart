@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:rust_core/rust_core.dart';
 
+import '../core/platform/android_platform_bridge.dart';
 import '../database/library_database.dart';
 import '../models/library_views.dart';
 import '../models/track.dart';
@@ -348,6 +349,24 @@ class LibraryNotifier extends Notifier<LibraryState> {
 
   String? detectDefaultMusicDirectory() {
     try {
+      if (Platform.isAndroid) {
+        final candidates = <String>[
+          if (AndroidPlatformBridge.cachedDefaultMusicDir != null)
+            AndroidPlatformBridge.cachedDefaultMusicDir!,
+          '/storage/emulated/0/Music',
+          '/sdcard/Music',
+          '/storage/emulated/0/Download',
+        ];
+        for (final dirPath in candidates) {
+          final dir = Directory(dirPath);
+          if (dir.existsSync() && _containsAudioFiles(dir)) {
+            return dir.path;
+          }
+        }
+        return AndroidPlatformBridge.cachedDefaultMusicDir ??
+            '/storage/emulated/0/Music';
+      }
+
       final roots = <Directory>[
         Directory.current,
         File(Platform.resolvedExecutable).parent,
@@ -373,24 +392,30 @@ class LibraryNotifier extends Notifier<LibraryState> {
           Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'];
       if (userHome != null && userHome.isNotEmpty) {
         final systemMusic = Directory(p.join(userHome, 'Music'));
-        if (systemMusic.existsSync()) {
-          final audioExists = systemMusic
-              .listSync()
-              .whereType<File>()
-              .any((f) {
-                final lower = f.path.toLowerCase();
-                return lower.endsWith('.flac') ||
-                    lower.endsWith('.mp3') ||
-                    lower.endsWith('.wav') ||
-                    lower.endsWith('.m4a');
-              });
-          if (audioExists) return systemMusic.path;
+        if (systemMusic.existsSync() && _containsAudioFiles(systemMusic)) {
+          return systemMusic.path;
         }
       }
     } catch (_) {
       // Ignore filesystem errors in restricted environments
     }
     return null;
+  }
+
+  bool _containsAudioFiles(Directory dir) {
+    try {
+      return dir.listSync().whereType<File>().any((f) {
+        final lower = f.path.toLowerCase();
+        return lower.endsWith('.flac') ||
+            lower.endsWith('.mp3') ||
+            lower.endsWith('.wav') ||
+            lower.endsWith('.m4a') ||
+            lower.endsWith('.ogg') ||
+            lower.endsWith('.aac');
+      });
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Loads persisted local tracks/playlists/favorites and automatically scans

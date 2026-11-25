@@ -41,6 +41,14 @@ class VolcengineCredentialStore {
     String? storageFilePath,
   }) : _storageFilePath = storageFilePath;
 
+  static String? _defaultStorageDir;
+
+  static void configureDefaultStorageDir(String? dirPath) {
+    if (dirPath != null && dirPath.trim().isNotEmpty) {
+      _defaultStorageDir = dirPath.trim();
+    }
+  }
+
   final String? _storageFilePath;
   VolcengineCredentials _memoryCache = const VolcengineCredentials(
     accessKeyId: '',
@@ -51,6 +59,9 @@ class VolcengineCredentialStore {
     final path = _storageFilePath;
     if (path != null && path.isNotEmpty) {
       return path;
+    }
+    if (_defaultStorageDir != null && _defaultStorageDir!.isNotEmpty) {
+      return '$_defaultStorageDir${Platform.pathSeparator}.liquid_player_volc_vault.dat';
     }
     final home = Platform.environment['USERPROFILE'] ??
         Platform.environment['HOME'] ??

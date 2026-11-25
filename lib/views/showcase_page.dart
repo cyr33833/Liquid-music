@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -182,7 +183,8 @@ class LiquidShowcaseScreen extends ConsumerWidget {
         ),
         if (feedbackBanner != null)
           Positioned(
-            top: 44,
+            top: MediaQuery.paddingOf(context).top +
+                (Platform.isWindows ? 44.0 : 12.0),
             left: 24,
             right: 24,
             child: IgnorePointer(

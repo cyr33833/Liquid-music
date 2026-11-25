@@ -6,6 +6,7 @@ import 'package:flutter/material.dart'
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/platform/android_platform_bridge.dart';
 import '../models/library_views.dart';
 import '../providers/feedback_provider.dart';
 import '../providers/library_provider.dart';
@@ -42,8 +43,39 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     super.dispose();
   }
 
-  Future<void> _pickWindowsFolder() async {
-    if (!Platform.isWindows || _pickingFolder) return;
+  Future<void> _pickFolder() async {
+    if (_pickingFolder) return;
+    if (Platform.isAndroid) {
+      setState(() => _pickingFolder = true);
+      try {
+        final hasPerm = await AndroidPlatformBridge.hasAudioPermission();
+        if (!hasPerm) {
+          final granted = await AndroidPlatformBridge.requestAudioPermission();
+          if (!granted && mounted) {
+            ref
+                .read(appFeedbackProvider.notifier)
+                .show(
+                  '需要授予本地音频读取权限后才能扫描音乐',
+                  tone: StatusChipTone.warning,
+                  glyph: AppGlyphs.warning,
+                );
+            return;
+          }
+        }
+        final chosen = await AndroidPlatformBridge.pickDirectory();
+        if (chosen != null && chosen.isNotEmpty && mounted) {
+          _dirController.text = chosen;
+          await _scanPath(chosen);
+        }
+      } finally {
+        if (mounted) {
+          setState(() => _pickingFolder = false);
+        }
+      }
+      return;
+    }
+
+    if (!Platform.isWindows) return;
     setState(() => _pickingFolder = true);
     try {
       const script =
@@ -112,10 +144,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final playbackState = ref.watch(playbackProvider);
     final rustStatus = ref.watch(rustCoreStatusProvider);
 
+    final mediaPad = MediaQuery.paddingOf(context);
+    final isMobileWidth =
+        MediaQuery.sizeOf(context).width < LiquidNavigationShell.desktopBreakpoint;
+    final topPad = mediaPad.top + 16.0;
+    final bottomPad = isMobileWidth ? mediaPad.bottom + 188.0 : 132.0;
+
     return CustomScrollView(
       slivers: [
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(24, 16, 24, 132),
+          padding: EdgeInsets.fromLTRB(24, topPad, 24, bottomPad),
           sliver: SliverList.list(
             children: [
               Text(
@@ -269,13 +307,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                             ),
                           ),
                         ),
-                        if (Platform.isWindows)
+                        if (Platform.isWindows || Platform.isAndroid)
                           PrismButton(
                             label: _pickingFolder ? '选择中...' : '浏览文件夹...',
                             glyph: AppGlyphs.folder,
-                            onPressed: _pickingFolder
-                                ? null
-                                : _pickWindowsFolder,
+                            onPressed: _pickingFolder ? null : _pickFolder,
                           ),
                         PrismButton(
                           label: libState.isScanning ? '正在扫描...' : '添加到曲库并扫描',

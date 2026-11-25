@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart' show Theme, Tooltip;
 import 'package:flutter/widgets.dart';
@@ -180,6 +181,7 @@ class LiquidNavigationShell extends StatelessWidget {
           );
         }
 
+        final bottomInset = MediaQuery.paddingOf(context).bottom;
         return ColoredBox(
           color: pageColor,
           child: SurfaceScope(
@@ -192,7 +194,7 @@ class LiquidNavigationShell extends StatelessWidget {
                 Positioned(
                   left: 14,
                   right: 14,
-                  bottom: 14,
+                  bottom: math.max(12.0, bottomInset + 6.0),
                   child: RepaintBoundary(
                     child: LiquidGlassGroup(
                       child: Column(

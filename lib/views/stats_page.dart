@@ -34,10 +34,16 @@ class ListeningStatsPage extends ConsumerWidget {
     final sortedFormats = formatCounts.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
 
+    final mediaPad = MediaQuery.paddingOf(context);
+    final isMobileWidth =
+        MediaQuery.sizeOf(context).width < LiquidNavigationShell.desktopBreakpoint;
+    final topPad = mediaPad.top + 16.0;
+    final bottomPad = isMobileWidth ? mediaPad.bottom + 188.0 : 132.0;
+
     return CustomScrollView(
       slivers: [
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(24, 16, 24, 132),
+          padding: EdgeInsets.fromLTRB(24, topPad, 24, bottomPad),
           sliver: SliverList.list(
             children: [
               // Clean page header

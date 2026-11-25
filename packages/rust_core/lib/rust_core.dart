@@ -20,6 +20,13 @@ Future<void> initRustCore({ExternalLibrary? externalLibrary}) async {
     return;
   }
   ExternalLibrary? resolved = externalLibrary;
+  if (resolved == null && Platform.isAndroid) {
+    try {
+      resolved = ExternalLibrary.open('librust_core.so');
+    } catch (_) {
+      // Fall back to flutter_rust_bridge default discovery if loaded implicitly.
+    }
+  }
   if (resolved == null && Platform.isWindows) {
     final exeDir = File(Platform.resolvedExecutable).parent.path;
     for (final candidate in <String>[

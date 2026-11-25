@@ -158,7 +158,14 @@ class AndroidMedia3AudioEngine implements AudioPlaybackEngine {
   Future<PlaybackEngineSnapshot> loadAndPlay(TrackModel track) async {
     final res = await _channel.invokeMapMethod<Object?, Object?>(
       'loadAndPlay',
-      {'filePath': track.filePath},
+      {
+        'filePath': track.filePath,
+        'title': track.title,
+        'artist': track.artist,
+        'album': track.album,
+        if (track.artworkCachePath != null)
+          'artworkPath': track.artworkCachePath,
+      },
     );
     return _fromMap(res);
   }

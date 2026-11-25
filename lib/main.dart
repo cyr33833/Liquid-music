@@ -1,13 +1,18 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart'
-    show Brightness, MaterialApp, Scaffold, ThemeData, ThemeMode;
+    show Brightness, Colors, MaterialApp, Scaffold, ThemeData, ThemeMode;
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rust_core/rust_core.dart';
 
+import 'core/platform/android_platform_bridge.dart';
+import 'core/translation/translation_provider.dart';
 import 'core/window/desktop_window_controller.dart';
+import 'database/library_database.dart';
 import 'providers/library_provider.dart';
 import 'providers/playback_provider.dart';
 import 'providers/theme_provider.dart';
@@ -16,6 +21,26 @@ import 'views/showcase_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  final isFlutterTest = Platform.environment.containsKey('FLUTTER_TEST');
+  if (!kIsWeb && Platform.isAndroid && !isFlutterTest) {
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+    SystemChrome.setSystemUIOverlayStyle(
+      const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        systemNavigationBarColor: Colors.transparent,
+      ),
+    );
+    final paths = await AndroidPlatformBridge.getAppPaths();
+    if (paths != null) {
+      LibraryDatabase.configureAppPaths(
+        storageDirPath: paths.filesDir,
+        artworkCacheDirPath: paths.artworkCacheDir,
+      );
+      VolcengineCredentialStore.configureDefaultStorageDir(paths.filesDir);
+    }
+  }
+
   try {
     await initRustCore();
   } catch (_) {
@@ -44,12 +69,19 @@ class _LiquidPlayerAppState extends ConsumerState<LiquidPlayerApp> {
     final isFlutterTest = Platform.environment.containsKey('FLUTTER_TEST');
     if (!isFlutterTest) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        unawaited(_bootstrapDesktopLibrary());
+        unawaited(_bootstrapAppLibrary());
       });
     }
   }
 
-  Future<void> _bootstrapDesktopLibrary() async {
+  Future<void> _bootstrapAppLibrary() async {
+    if (!mounted) return;
+    if (!kIsWeb && Platform.isAndroid) {
+      final hasPerm = await AndroidPlatformBridge.hasAudioPermission();
+      if (!hasPerm) {
+        await AndroidPlatformBridge.requestAudioPermission();
+      }
+    }
     if (!mounted) return;
     final libNotifier = ref.read(libraryProvider.notifier);
     final tracks = await libNotifier.bootstrapLibraryAndAutoScan();

@@ -1,5 +1,3 @@
-use std::fs::File;
-use std::io::BufReader;
 use std::path::Path;
 use std::sync::{mpsc, Mutex, OnceLock};
 use std::thread;
@@ -132,6 +130,8 @@ fn ensure_audio_thread() -> mpsc::Sender<AudioCommand> {
 #[cfg(not(target_os = "android"))]
 fn run_audio_worker(rx: mpsc::Receiver<AudioCommand>) {
     use rodio::{Decoder, OutputStream, Sink, Source};
+    use std::fs::File;
+    use std::io::BufReader;
 
     let stream_pair = OutputStream::try_default().ok();
     let mut active_sink: Option<Sink> = None;

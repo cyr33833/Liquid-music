@@ -20,7 +20,28 @@ class LibraryDatabase {
   final Map<String, PlaylistModel> _playlistsById = <String, PlaylistModel>{};
   final List<String> _scanDirectories = <String>[];
 
+  static String? _configuredStorageDir;
+  static String? _configuredArtworkCacheDir;
+
+  /// Configures writable platform-specific storage & cover cache directories
+  /// (essential on Android where `HOME` is unset or non-writable).
+  static void configureAppPaths({
+    String? storageDirPath,
+    String? artworkCacheDirPath,
+  }) {
+    if (storageDirPath != null && storageDirPath.trim().isNotEmpty) {
+      _configuredStorageDir = storageDirPath.trim();
+    }
+    if (artworkCacheDirPath != null &&
+        artworkCacheDirPath.trim().isNotEmpty) {
+      _configuredArtworkCacheDir = artworkCacheDirPath.trim();
+    }
+  }
+
   static String? resolveDefaultStorageDir() {
+    if (_configuredStorageDir != null) {
+      return _configuredStorageDir;
+    }
     try {
       if (Platform.isWindows) {
         final localAppData = Platform.environment['LOCALAPPDATA'];
@@ -41,6 +62,9 @@ class LibraryDatabase {
   }
 
   static String resolveDefaultArtworkCacheDir() {
+    if (_configuredArtworkCacheDir != null) {
+      return _configuredArtworkCacheDir!;
+    }
     final storage = resolveDefaultStorageDir();
     if (storage != null) {
       return p.join(storage, 'artwork_cache');

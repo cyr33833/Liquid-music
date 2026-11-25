@@ -523,7 +523,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
         backendName: snap.backendName,
         clearError: true,
       );
-      if (snap.isPlaying && enablePolling) {
+      if (enablePolling) {
         _startPollTimer();
       }
     } catch (e) {
@@ -561,7 +561,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
         positionMs: playSnap.positionMs,
         backendName: playSnap.backendName,
       );
-      if (playSnap.isPlaying && enablePolling) {
+      if (enablePolling) {
         _startPollTimer();
       }
     }

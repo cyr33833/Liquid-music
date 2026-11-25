@@ -13,6 +13,7 @@ import 'package:flutter/material.dart'
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/platform/android_platform_bridge.dart';
 import '../models/library_views.dart';
 import '../models/track.dart';
 import '../providers/feedback_provider.dart';
@@ -69,6 +70,47 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
 
   Future<void> _scanDetectedOrPickFolder() async {
     final libNotifier = ref.read(libraryProvider.notifier);
+    if (Platform.isAndroid) {
+      final hasPerm = await AndroidPlatformBridge.hasAudioPermission();
+      if (!hasPerm) {
+        final granted = await AndroidPlatformBridge.requestAudioPermission();
+        if (!granted && mounted) {
+          ref
+              .read(appFeedbackProvider.notifier)
+              .show(
+                '需要授予本地音频读取权限后才能扫描音乐',
+                tone: StatusChipTone.warning,
+                glyph: AppGlyphs.warning,
+              );
+          return;
+        }
+      }
+      final picked = await AndroidPlatformBridge.pickDirectory();
+      final targetPath = picked ?? libNotifier.detectDefaultMusicDirectory();
+      if (targetPath != null && targetPath.isNotEmpty) {
+        final count = await libNotifier.scanLocalDirectory(targetPath);
+        if (!mounted) return;
+        final libState = ref.read(libraryProvider);
+        if (libState.lastScanError != null) {
+          ref
+              .read(appFeedbackProvider.notifier)
+              .show(
+                libState.lastScanError!,
+                tone: StatusChipTone.error,
+                glyph: AppGlyphs.warning,
+              );
+        } else {
+          ref
+              .read(playbackProvider.notifier)
+              .syncQueueFromLibrary(libState.tracks);
+          ref
+              .read(appFeedbackProvider.notifier)
+              .show('已扫描并更新 $count 首本地曲目');
+        }
+      }
+      return;
+    }
+
     final detected = libNotifier.detectDefaultMusicDirectory();
     if (detected != null) {
       final count = await libNotifier.scanLocalDirectory(detected);
@@ -433,10 +475,16 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       _ => filteredSongs,
     };
 
+    final mediaPad = MediaQuery.paddingOf(context);
+    final isMobileWidth =
+        MediaQuery.sizeOf(context).width < LiquidNavigationShell.desktopBreakpoint;
+    final topPad = mediaPad.top + 16.0;
+    final bottomPad = isMobileWidth ? mediaPad.bottom + 188.0 : 128.0;
+
     return CustomScrollView(
       slivers: [
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+          padding: EdgeInsets.fromLTRB(24, topPad, 24, 0),
           sliver: SliverList.list(
             children: [
               // Clean Page Title Row
@@ -746,8 +794,8 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           folders: folders,
         ),
 
-        // Bottom inset clearing FloatingMiniPlayer
-        const SliverToBoxAdapter(child: SizedBox(height: 128)),
+        // Bottom inset clearing FloatingMiniPlayer (+ NavigationDock on mobile)
+        SliverToBoxAdapter(child: SizedBox(height: bottomPad)),
       ],
     );
   }
@@ -1421,6 +1469,7 @@ class _TrackItemCard extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       isSelected: isPlayingTrack,
       onPressed: onTap,
+      onLongPress: onMore,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final isWideRow = constraints.maxWidth >= 520;
@@ -1429,11 +1478,11 @@ class _TrackItemCard extends StatelessWidget {
               TrackArtworkBox(
                 seedColor: track.seedColor,
                 artworkPath: track.artworkCachePath,
-                size: 42,
+                size: isWideRow ? 42 : 40,
                 corner: AppCorner.sm,
                 isActive: isCurrentlyPlayingAudio,
               ),
-              const SizedBox(width: 12),
+              SizedBox(width: isWideRow ? 12 : 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1463,7 +1512,7 @@ class _TrackItemCard extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               Text(
                 isWideRow
                     ? '${track.formatBadge} · ${track.formattedDuration}'
@@ -1475,30 +1524,28 @@ class _TrackItemCard extends StatelessWidget {
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
               ),
-              const SizedBox(width: 8),
+              SizedBox(width: isWideRow ? 8 : 4),
               PrismIconButton(
                 glyph: AppGlyphs.heart,
                 tooltip: track.isFavorite ? '取消收藏' : '加入收藏',
                 filled: track.isFavorite,
-                size: 30,
+                size: isWideRow ? 30 : 28,
                 onPressed: onToggleFavorite,
               ),
-              const SizedBox(width: 4),
+              SizedBox(width: isWideRow ? 4 : 2),
               PrismIconButton(
                 glyph: AppGlyphs.sparkles,
                 tooltip: '匹配歌词/封面与双语注入',
-                size: 30,
+                size: isWideRow ? 30 : 28,
                 onPressed: onLookup,
               ),
-              if (isWideRow) ...[
-                const SizedBox(width: 4),
-                PrismIconButton(
-                  glyph: AppGlyphs.plus,
-                  tooltip: '添加到歌单或队列',
-                  size: 30,
-                  onPressed: onMore,
-                ),
-              ],
+              SizedBox(width: isWideRow ? 4 : 2),
+              PrismIconButton(
+                glyph: AppGlyphs.plus,
+                tooltip: '添加到歌单或队列',
+                size: isWideRow ? 30 : 28,
+                onPressed: onMore,
+              ),
             ],
           );
         },
