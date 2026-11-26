@@ -5,6 +5,13 @@
 #include "flutter_window.h"
 #include "utils.h"
 
+// Request the high-performance discrete GPU (NVIDIA Optimus / AMD Switchable)
+// so Windows hybrid-graphics laptops render on the dGPU at native display Hz.
+extern "C" {
+__declspec(dllexport) DWORD NvOptimusEnablement = 0x00000001;
+__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+}
+
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
   // Attach to console when present (e.g., 'flutter run') or create a
@@ -18,6 +25,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
   flutter::DartProject project(L"data");
+  project.set_gpu_preference(flutter::GpuPreference::HighPerformancePreference);
 
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();

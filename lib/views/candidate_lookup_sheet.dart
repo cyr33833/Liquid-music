@@ -103,20 +103,18 @@ class _VolcengineSettingsCardState
     }
 
     return PrismSection(
-      title: '火山引擎机器翻译 API (Volcengine TranslateText v4)',
+      title: '火山引擎翻译 API',
       trailing: StatusChip(
         label: lookupState.credentials.isConfigured
             ? '已配置 AK: ${lookupState.credentials.maskedAccessKey}'
-            : '本地双语预览就绪',
+            : '未配置',
         tone: lookupState.credentials.isConfigured
             ? StatusChipTone.success
-            : StatusChipTone.primary,
+            : StatusChipTone.neutral,
         glyph: lookupState.credentials.isConfigured
             ? AppGlyphs.check
             : AppGlyphs.sparkles,
       ),
-      footer:
-          '密钥采用本地安全混淆存储，严禁硬编码入库。翻译管线仅提取无时间戳纯文本按行批量请求，并通过 Rust 按原时间戳回填为标准双语 LRC。',
       children: [
         Padding(
           padding: const EdgeInsets.all(16),
@@ -216,7 +214,7 @@ class _VolcengineSettingsCardState
                 children: [
                   PrismButton(
                     key: const ValueKey('volc_save_credentials_btn'),
-                    label: '保存凭据至安全存储',
+                    label: '保存凭据',
                     glyph: AppGlyphs.check,
                     filled: true,
                     onPressed: () {
@@ -230,8 +228,8 @@ class _VolcengineSettingsCardState
                   PrismButton(
                     key: const ValueKey('volc_test_connectivity_btn'),
                     label: lookupState.isTestingConnectivity
-                        ? '正在测试连通性...'
-                        : '连通性测试 (HMAC-SHA256 v4)',
+                        ? '正在测试...'
+                        : '测试连通性',
                     glyph: AppGlyphs.sparkles,
                     onPressed: () {
                       notifier.testVolcengineConnectivity(
@@ -395,7 +393,6 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
               style: LiquidGlassStyle.alert(colorScheme),
               corner: AppCorner.alert,
               padding: const EdgeInsets.all(20),
-              interactiveGlow: true,
               child: SingleChildScrollView(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -605,7 +602,7 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
 
                   // 1. Lyrics Candidate List (Mandatory manual selection)
                   Text(
-                    '1. 歌词候选列表 (LRCLIB / 本地 .lrc) — 点击手动选择任意一条并预览',
+                    '1. 歌词候选 (LRCLIB / 本地)',
                     style: AppTextStyle.subheadline.of(
                       elevatedContext,
                       emphasized: true,
@@ -650,7 +647,7 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
 
                   // 2. Metadata & Cover Art Candidate List (Mandatory manual selection)
                   Text(
-                    '2. 封面与元信息候选列表 (MusicBrainz + Cover Art Archive / 本地封面) — 点击手动选择',
+                    '2. 封面与元信息候选 (MusicBrainz)',
                     style: AppTextStyle.subheadline.of(
                       elevatedContext,
                       emphasized: true,
@@ -706,7 +703,7 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Text(
-                              '3. 选中候选预览与火山双语合成',
+                              '3. 预览与双语合成',
                               style: AppTextStyle.subheadline.of(
                                 elevatedContext,
                                 emphasized: true,
@@ -806,7 +803,7 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
                             _buildOptionToggle(
                               elevatedContext,
                               key: const ValueKey('opt_inject_cover'),
-                              label: '写入封面 (METADATA_BLOCK_PICTURE)',
+                              label: '写入封面',
                               selected: lookupState.injectCoverArt,
                               onTap: () => notifier.setInjectCoverArt(
                                 !lookupState.injectCoverArt,
@@ -815,7 +812,7 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
                             _buildOptionToggle(
                               elevatedContext,
                               key: const ValueKey('opt_inject_lyrics'),
-                              label: '写入双语歌词 (Vorbis Comment LYRICS)',
+                              label: '写入双语歌词',
                               selected: lookupState.injectBilingualLyrics,
                               onTap: () => notifier.setInjectBilingualLyrics(
                                 !lookupState.injectBilingualLyrics,
@@ -824,7 +821,7 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
                             _buildOptionToggle(
                               elevatedContext,
                               key: const ValueKey('opt_export_lrc'),
-                              label: '额外导出同名 .lrc 文件',
+                              label: '导出 .lrc',
                               selected: lookupState.exportSiblingLrcFile,
                               onTap: () => notifier.setExportSiblingLrcFile(
                                 !lookupState.exportSiblingLrcFile,
@@ -833,7 +830,7 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
                             _buildOptionToggle(
                               elevatedContext,
                               key: const ValueKey('opt_create_backup'),
-                              label: '保留原文件 .bak 备份',
+                              label: '保留 .bak 备份',
                               selected: lookupState.createBackupFile,
                               onTap: () => notifier.setCreateBackupFile(
                                 !lookupState.createBackupFile,
@@ -842,30 +839,16 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
                           ],
                         ),
                         const SizedBox(height: 14),
-                        Wrap(
-                          spacing: 12,
-                          runSpacing: 10,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            PrismButton(
-                              key: const ValueKey('atomic_flac_write_btn'),
-                              label: lookupState.isWritingFlac
-                                  ? '正在原子写入并校验...'
-                                  : '原子写入 FLAC 并刷新曲库',
-                              glyph: AppGlyphs.check,
-                              filled: true,
-                              onPressed: () async {
-                                await notifier.applySelectedCandidatesToTrack();
-                              },
-                            ),
-                            Text(
-                              '安全铁律：写临时文件 (.tmp) -> sync_all -> lofty 独立回读校验音频流与标签 -> 原子替换原文件',
-                              style: AppTextStyle.caption2.of(
-                                elevatedContext,
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
+                        PrismButton(
+                          key: const ValueKey('atomic_flac_write_btn'),
+                          label: lookupState.isWritingFlac
+                              ? '正在写入并校验...'
+                              : '写入 FLAC 并刷新曲库',
+                          glyph: AppGlyphs.check,
+                          filled: true,
+                          onPressed: () async {
+                            await notifier.applySelectedCandidatesToTrack();
+                          },
                         ),
                       ],
                     ),

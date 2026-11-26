@@ -10,7 +10,7 @@ import 'package:rust_core/rust_core.dart';
 void main() {
   group('Phase 1 Widget Tests: Liquid Glass Tiers, Dynamic Theme & Navigation', () {
     testWidgets(
-      'LiquidGlassMode 3-tier switch toggles Ultra / Standard / None degradation',
+      'LiquidGlassMode 2-tier switch toggles Standard / None degradation',
       (tester) async {
         tester.view.physicalSize = const Size(1280, 900);
         tester.view.devicePixelRatio = 1.0;
@@ -38,15 +38,18 @@ void main() {
           LiquidGlassMode.standard,
         );
 
-        // Tap Ultra
-        await tester.tap(find.text('极致模糊'));
-        await tester.pumpAndSettle();
-        expect(container.read(appUiProvider).glassMode, LiquidGlassMode.ultra);
-
         // Tap None (solid SurfaceLevel degradation for low-power devices)
-        await tester.tap(find.text('高性能纯色'));
+        await tester.tap(find.text('纯色性能'));
         await tester.pumpAndSettle();
         expect(container.read(appUiProvider).glassMode, LiquidGlassMode.none);
+
+        // Tap back to Standard
+        await tester.tap(find.text('液态玻璃'));
+        await tester.pumpAndSettle();
+        expect(
+          container.read(appUiProvider).glassMode,
+          LiquidGlassMode.standard,
+        );
       },
     );
 

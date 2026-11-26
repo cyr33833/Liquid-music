@@ -7,31 +7,21 @@ import 'color.dart';
 import 'shape.dart';
 import 'surface.dart';
 
-/// Mandatory 3-tier Liquid Glass degradation mode (`docs/DESIGN_SYSTEM.md`):
-/// - [ultra]: Dual-layer optical haze, bevel chromatic dispersion, interactive
-///   pointer radial glow, and 9-band superellipse rim highlight.
+/// Two-tier Liquid Glass degradation mode:
 /// - [standard]: Single-pass frost blur + adaptive tint + superellipse rim
-///   highlight (35–50% lower raster cost than [ultra]).
+///   highlight.
 /// - [none]: Low-performance / battery-saver fallback. Completely skips blur
 ///   and offscreen passes, rendering `SurfaceLevel.floatingOf(colorScheme)`
 ///   with an analytic superellipse shadow.
 enum LiquidGlassMode {
-  ultra,
   standard,
   none;
 
   bool get isEnabled => this != none;
 
   String get label => switch (this) {
-    ultra => '极致液态玻璃 (Ultra)',
-    standard => '标准毛玻璃 (Standard)',
-    none => '纯色降级 (None / 省电)',
-  };
-
-  String get description => switch (this) {
-    ultra => '双通道光学雾化 + 边缘法线折射色散 + 9 阶超椭圆高光 + 触控径向流光',
-    standard => '单通道降采样高斯雾化 + 自适应主题染色 + 超椭圆边缘高光（默认推荐）',
-    none => '零离屏模糊与着色器开销，回退为 SurfaceLevel 四级明度纯色浮层（低性能设备满帧）',
+    standard => '液态玻璃',
+    none => '纯色性能',
   };
 }
 
@@ -96,11 +86,10 @@ class LiquidGlassHost extends StatelessWidget {
 class LiquidGlassStyle {
   const LiquidGlassStyle({
     required this.tint,
-    this.blurSigma = 12.0,
+    this.blurSigma = 10.0,
     this.hazeShare = 0.72,
     this.saturationBoost = 1.85,
     this.rimIntensity = 0.24,
-    this.dispersionIntensity = 0.0,
     this.hairlineOpacity = 0.22,
     this.shadows = const [],
   });
@@ -110,7 +99,6 @@ class LiquidGlassStyle {
   final double hazeShare;
   final double saturationBoost;
   final double rimIntensity;
-  final double dispersionIntensity;
   final double hairlineOpacity;
   final List<BoxShadow> shadows;
 
@@ -125,7 +113,6 @@ class LiquidGlassStyle {
       hazeShare: 0.65,
       saturationBoost: dark ? 2.4 : 2.0,
       rimIntensity: 0.28,
-      dispersionIntensity: 0.16,
       hairlineOpacity: dark ? 0.18 : 0.25,
     );
   }
@@ -133,16 +120,15 @@ class LiquidGlassStyle {
   factory LiquidGlassStyle.pill(ColorScheme colorScheme) {
     final dark = colorScheme.brightness == Brightness.dark;
     final baseTint = dark
-        ? colorScheme.surfaceContainerHighest.withValues(alpha: 0.54)
-        : const Color(0x96F5F5F7);
+        ? colorScheme.surfaceContainerHighest.withValues(alpha: 0.56)
+        : const Color(0x98F5F5F7);
     return LiquidGlassStyle(
       tint: baseTint,
-      blurSigma: 15.6,
+      blurSigma: 10.0,
       hazeShare: 0.72,
       saturationBoost: dark ? 1.925 : 2.1,
-      rimIntensity: 0.34,
-      dispersionIntensity: 0.28,
-      hairlineOpacity: dark ? 0.16 : 0.30,
+      rimIntensity: 0.30,
+      hairlineOpacity: dark ? 0.16 : 0.28,
       shadows: [
         BoxShadow(
           color: Colors.black.withValues(alpha: dark ? 0.24 : 0.07),
@@ -156,15 +142,14 @@ class LiquidGlassStyle {
   factory LiquidGlassStyle.menu(ColorScheme colorScheme) {
     final dark = colorScheme.brightness == Brightness.dark;
     final baseTint = dark
-        ? colorScheme.surfaceContainerHighest.withValues(alpha: 0.66)
-        : colorScheme.surfaceBright.withValues(alpha: 0.60);
+        ? colorScheme.surfaceContainerHighest.withValues(alpha: 0.68)
+        : colorScheme.surfaceBright.withValues(alpha: 0.64);
     return LiquidGlassStyle(
       tint: baseTint,
-      blurSigma: 13.0,
+      blurSigma: 9.5,
       hazeShare: 0.80,
       saturationBoost: dark ? 1.75 : 2.0,
       rimIntensity: 0.22,
-      dispersionIntensity: 0.14,
       hairlineOpacity: dark ? 0.24 : 0.20,
       shadows: [
         BoxShadow(
@@ -180,11 +165,10 @@ class LiquidGlassStyle {
     final menu = LiquidGlassStyle.menu(colorScheme);
     return LiquidGlassStyle(
       tint: menu.tint,
-      blurSigma: 16.0,
+      blurSigma: 10.0,
       hazeShare: 0.85,
       saturationBoost: menu.saturationBoost,
-      rimIntensity: 0.26,
-      dispersionIntensity: 0.18,
+      rimIntensity: 0.24,
       hairlineOpacity: menu.hairlineOpacity,
       shadows: menu.shadows,
     );
@@ -196,18 +180,17 @@ class LiquidGlassStyle {
       tint: Color.lerp(
         dark ? colorScheme.surfaceContainerHigh : colorScheme.surfaceBright,
         accent,
-        dark ? 0.26 : 0.18,
-      )!.withValues(alpha: dark ? 0.62 : 0.72),
-      blurSigma: 14.0,
+        dark ? 0.24 : 0.16,
+      )!.withValues(alpha: dark ? 0.64 : 0.74),
+      blurSigma: 9.5,
       hazeShare: 0.74,
       saturationBoost: 1.6,
-      rimIntensity: dark ? 0.28 : 0.32,
-      dispersionIntensity: 0.32,
+      rimIntensity: dark ? 0.26 : 0.30,
       hairlineOpacity: dark ? 0.22 : 0.28,
       shadows: [
         BoxShadow(
           color: accent.withValues(alpha: dark ? 0.20 : 0.12),
-          blurRadius: 22,
+          blurRadius: 20,
           offset: const Offset(0, 8),
         ),
       ],
@@ -215,16 +198,15 @@ class LiquidGlassStyle {
   }
 }
 
-/// Renders a Liquid Glass superellipse pane that automatically adapts to the
-/// active [LiquidGlassMode] (`ultra`, `standard`, or `none` fallback).
-class LiquidGlassPane extends StatefulWidget {
+/// Renders a lightweight Liquid Glass superellipse pane that adapts to the
+/// active [LiquidGlassMode] (`standard` frost blur or `none` solid fallback).
+class LiquidGlassPane extends StatelessWidget {
   const LiquidGlassPane({
     super.key,
     this.style,
     this.corner = AppCorner.xl,
     this.shape,
     this.padding = EdgeInsets.zero,
-    this.interactiveGlow = false,
     required this.child,
   });
 
@@ -232,40 +214,16 @@ class LiquidGlassPane extends StatefulWidget {
   final double corner;
   final OutlinedBorder? shape;
   final EdgeInsetsGeometry padding;
-  final bool interactiveGlow;
   final Widget child;
-
-  @override
-  State<LiquidGlassPane> createState() => _LiquidGlassPaneState();
-}
-
-class _LiquidGlassPaneState extends State<LiquidGlassPane> {
-  Offset? _pointerPosition;
-
-  void _handlePointerDown(PointerDownEvent event) {
-    if (!widget.interactiveGlow) return;
-    setState(() => _pointerPosition = event.localPosition);
-  }
-
-  void _handlePointerMove(PointerMoveEvent event) {
-    if (!widget.interactiveGlow || _pointerPosition == null) return;
-    setState(() => _pointerPosition = event.localPosition);
-  }
-
-  void _handlePointerUp(PointerEvent _) {
-    if (_pointerPosition == null) return;
-    setState(() => _pointerPosition = null);
-  }
 
   @override
   Widget build(BuildContext context) {
     final mode = LiquidGlassScope.modeOf(context);
     final colorScheme = Theme.of(context).colorScheme;
-    final resolvedShape = widget.shape ?? AppShape.all(widget.corner);
+    final resolvedShape = shape ?? AppShape.all(corner);
     final floatingLevel = SurfaceLevel.floatingOf(colorScheme);
 
-    // Tier 3 (None): Low-performance fallback -> pure opaque SurfaceLevel fill
-    // + analytic superellipse shadow, zero blur/shader passes.
+    // Performance fallback: pure opaque SurfaceLevel fill + analytic shadow.
     if (mode == LiquidGlassMode.none) {
       final fallbackColor = floatingLevel.colorOf(colorScheme);
       final dark = colorScheme.brightness == Brightness.dark;
@@ -285,52 +243,45 @@ class _LiquidGlassPaneState extends State<LiquidGlassPane> {
               offset: const Offset(0, 4),
             ),
           ],
-          padding: widget.padding,
+          padding: padding,
           clipBehavior: Clip.antiAlias,
-          child: widget.child,
+          child: child,
         ),
       );
     }
 
-    final resolvedStyle =
-        widget.style ?? LiquidGlassStyle.pill(colorScheme);
-    final isUltra = mode == LiquidGlassMode.ultra;
-    final effectiveSigma = isUltra
-        ? resolvedStyle.blurSigma
-        : (resolvedStyle.blurSigma * 0.75).clamp(4.0, 11.0);
+    final resolvedStyle = style ?? LiquidGlassStyle.pill(colorScheme);
+    final effectiveSigma = resolvedStyle.blurSigma.clamp(4.0, 10.5);
 
-    Widget glassBody = ClipPath(
-      clipper: ShapeBorderClipper(
-        shape: resolvedShape,
-        textDirection: Directionality.maybeOf(context),
-      ),
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(
-          sigmaX: effectiveSigma,
-          sigmaY: effectiveSigma,
+    Widget glassBody = RepaintBoundary(
+      child: ClipPath(
+        clipper: ShapeBorderClipper(
+          shape: resolvedShape,
+          textDirection: Directionality.maybeOf(context),
         ),
-        child: CustomPaint(
-          foregroundPainter: _LiquidGlassRimPainter(
-            corner: widget.corner,
-            isDark: colorScheme.brightness == Brightness.dark,
-            isUltra: isUltra,
-            rimIntensity: resolvedStyle.rimIntensity,
-            dispersionIntensity:
-                isUltra ? resolvedStyle.dispersionIntensity : 0.0,
-            hairlineOpacity: resolvedStyle.hairlineOpacity,
-            primaryAccent: colorScheme.primary,
-            pointerPosition: isUltra ? _pointerPosition : null,
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(
+            sigmaX: effectiveSigma,
+            sigmaY: effectiveSigma,
           ),
-          child: DecoratedBox(
-            decoration: ShapeDecoration(
-              color: resolvedStyle.tint,
-              shape: resolvedShape,
+          child: CustomPaint(
+            foregroundPainter: _LiquidGlassRimPainter(
+              corner: corner,
+              isDark: colorScheme.brightness == Brightness.dark,
+              rimIntensity: resolvedStyle.rimIntensity,
+              hairlineOpacity: resolvedStyle.hairlineOpacity,
             ),
-            child: Padding(
-              padding: widget.padding,
-              child: SurfaceScope(
-                level: floatingLevel,
-                child: widget.child,
+            child: DecoratedBox(
+              decoration: ShapeDecoration(
+                color: resolvedStyle.tint,
+                shape: resolvedShape,
+              ),
+              child: Padding(
+                padding: padding,
+                child: SurfaceScope(
+                  level: floatingLevel,
+                  child: child,
+                ),
               ),
             ),
           ),
@@ -348,43 +299,23 @@ class _LiquidGlassPaneState extends State<LiquidGlassPane> {
       );
     }
 
-    if (!widget.interactiveGlow) {
-      return glassBody;
-    }
-
-    return Listener(
-      onPointerDown: _handlePointerDown,
-      onPointerMove: _handlePointerMove,
-      onPointerUp: _handlePointerUp,
-      onPointerCancel: _handlePointerUp,
-      child: glassBody,
-    );
+    return glassBody;
   }
 }
 
-/// Paints the true superellipse rim highlight (`LiquidGlassRim`), multi-band
-/// even-odd inner bevel specular shine, and optional Ultra chromatic dispersion
-/// & pointer radial glow.
+/// Paints the lightweight superellipse rim highlight and crisp outer hairline.
 class _LiquidGlassRimPainter extends CustomPainter {
   const _LiquidGlassRimPainter({
     required this.corner,
     required this.isDark,
-    required this.isUltra,
     required this.rimIntensity,
-    required this.dispersionIntensity,
     required this.hairlineOpacity,
-    required this.primaryAccent,
-    this.pointerPosition,
   });
 
   final double corner;
   final bool isDark;
-  final bool isUltra;
   final double rimIntensity;
-  final double dispersionIntensity;
   final double hairlineOpacity;
-  final Color primaryAccent;
-  final Offset? pointerPosition;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -396,57 +327,10 @@ class _LiquidGlassRimPainter extends CustomPainter {
       Radius.circular(effectiveRadius),
     );
 
-    // 1. Interactive pointer glow in Ultra mode
-    if (isUltra && pointerPosition != null) {
-      final glowRadius = size.longestSide * 0.55;
-      final glowPaint = Paint()
-        ..shader = ui.Gradient.radial(
-          pointerPosition!,
-          glowRadius,
-          [
-            Colors.white.withValues(alpha: isDark ? 0.18 : 0.28),
-            primaryAccent.withValues(alpha: isDark ? 0.10 : 0.08),
-            Colors.transparent,
-          ],
-          const [0.0, 0.45, 1.0],
-        );
-      canvas.drawRSuperellipse(outerSuper, glowPaint);
-    }
+    const bandDepths = [0.0, 0.65];
+    const bandWeights = [1.0, 0.55];
 
-    // 2. Ultra optical chromatic dispersion along top & bottom bevel normals
-    if (isUltra && dispersionIntensity > 0.01) {
-      const bevelInset = 1.2;
-      final innerRect = rect.deflate(bevelInset);
-      if (innerRect.width > 2 && innerRect.height > 2) {
-        final dispersionSuper = RSuperellipse.fromRectAndRadius(
-          innerRect,
-          Radius.circular((effectiveRadius - bevelInset).clamp(0.0, 1000.0)),
-        );
-        final dispersionPaint = Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.4
-          ..shader = ui.Gradient.linear(
-            rect.topCenter,
-            rect.bottomCenter,
-            [
-              const Color(0xFFFF6B8B)
-                  .withValues(alpha: dispersionIntensity * 0.42),
-              Colors.transparent,
-              const Color(0xFF5CE1E6)
-                  .withValues(alpha: dispersionIntensity * 0.42),
-            ],
-            const [0.0, 0.5, 1.0],
-          );
-        canvas.drawRSuperellipse(dispersionSuper, dispersionPaint);
-      }
-    }
-
-    // 3. Multi-band even-odd superellipse rim highlight (strongest at top/bottom midpoints)
-    const bandDepths = [0.0, 0.6, 1.4, 2.6];
-    const bandWeights = [1.0, 0.62, 0.28, 0.12];
-    final bandCount = isUltra ? 4 : 2;
-
-    for (var i = 0; i < bandCount; i++) {
+    for (var i = 0; i < bandDepths.length; i++) {
       final inset = bandDepths[i];
       final bandRect = rect.deflate(inset);
       if (bandRect.width <= 2 || bandRect.height <= 2) continue;
@@ -457,10 +341,6 @@ class _LiquidGlassRimPainter extends CustomPainter {
         Radius.circular(r),
       );
       final alpha = (rimIntensity * bandWeights[i]).clamp(0.0, 1.0);
-      final topAlpha = alpha;
-      final sideAlpha = alpha * 0.20;
-      final bottomAlpha = alpha * 0.65;
-
       final rimPaint = Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 0.9
@@ -468,16 +348,15 @@ class _LiquidGlassRimPainter extends CustomPainter {
           bandRect.topCenter,
           bandRect.bottomCenter,
           [
-            Colors.white.withValues(alpha: topAlpha),
-            Colors.white.withValues(alpha: sideAlpha),
-            Colors.white.withValues(alpha: bottomAlpha),
+            Colors.white.withValues(alpha: alpha),
+            Colors.white.withValues(alpha: alpha * 0.20),
+            Colors.white.withValues(alpha: alpha * 0.65),
           ],
           const [0.0, 0.48, 1.0],
         );
       canvas.drawRSuperellipse(bandSuper, rimPaint);
     }
 
-    // 4. Crisp outer superellipse hairline
     if (hairlineOpacity > 0.01) {
       final hairlinePaint = Paint()
         ..style = PaintingStyle.stroke
@@ -492,9 +371,6 @@ class _LiquidGlassRimPainter extends CustomPainter {
   bool shouldRepaint(_LiquidGlassRimPainter oldDelegate) =>
       oldDelegate.corner != corner ||
       oldDelegate.isDark != isDark ||
-      oldDelegate.isUltra != isUltra ||
       oldDelegate.rimIntensity != rimIntensity ||
-      oldDelegate.dispersionIntensity != dispersionIntensity ||
-      oldDelegate.pointerPosition != pointerPosition ||
-      oldDelegate.primaryAccent != primaryAccent;
+      oldDelegate.hairlineOpacity != hairlineOpacity;
 }

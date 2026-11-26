@@ -139,7 +139,7 @@ void main() {
 
   group('Phase 5.2: Full-App Regression Across Glass Tiers, Pure Black & Breakpoints', () {
     testWidgets(
-      'App renders cleanly across Ultra/Standard/None glass tiers, PureBlack OLED mode, and all 7 library tabs',
+      'App renders cleanly across Standard/None glass tiers, PureBlack OLED mode, and all 7 library tabs',
       (tester) async {
         tester.view.physicalSize = const Size(1280, 900);
         tester.view.devicePixelRatio = 1.0;
@@ -160,7 +160,7 @@ void main() {
         final uiNotifier = container.read(appUiProvider.notifier);
         final libNotifier = container.read(libraryProvider.notifier);
 
-        // Cycle through all 3 LiquidGlassMode tiers + OLED PureBlack
+        // Cycle through both LiquidGlassMode tiers + OLED PureBlack
         for (final mode in LiquidGlassMode.values) {
           uiNotifier.setGlassMode(mode);
           await tester.pumpAndSettle();

@@ -161,9 +161,29 @@ class _PlaylistsAndQueuePageState
     final cs = Theme.of(context).colorScheme;
     final libState = ref.watch(libraryProvider);
     final libNotifier = ref.read(libraryProvider.notifier);
-    final playbackState = ref.watch(playbackProvider);
+    // Watch only non-tick playback fields so 250 ms position ticks never
+    // rebuild the queue & playlists view.
+    final queueMeta = ref.watch(
+      playbackProvider.select(
+        (s) => (
+          s.queue,
+          s.currentIndex,
+          s.isPlaying,
+          s.repeatMode,
+          s.isShuffle,
+          s.gaplessEnabled,
+          s.crossfadeSeconds,
+          s.sleepTimerRemainingSeconds,
+          s.sleepStopAfterCurrentTrack,
+        ),
+      ),
+    );
+    final playbackState = ref.read(playbackProvider);
     final playbackNotifier = ref.read(playbackProvider.notifier);
     final uiNotifier = ref.read(appUiProvider.notifier);
+    final queue = queueMeta.$1;
+    final currentIndex = queueMeta.$2;
+    final isPlaying = queueMeta.$3;
 
     final mediaPad = MediaQuery.paddingOf(context);
     final isMobileWidth =
@@ -181,17 +201,7 @@ class _PlaylistsAndQueuePageState
                 '播放队列与自建歌单',
                 style: AppTextStyle.headline.of(context, emphasized: true),
               ),
-              const SizedBox(height: 2),
-              Text(
-                '管理无缝播放、淡入淡出、实时倒计时睡眠定时、当前播放队列与本地持久歌单',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTextStyle.caption1.of(
-                  context,
-                  color: cs.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 16),
 
               // Top Bento Row: Engine Modes & Live Sleep Timer
               LayoutBuilder(
@@ -234,11 +244,11 @@ class _PlaylistsAndQueuePageState
 
               // Active Playback Queue Card
               PrismSection(
-                title: '当前播放队列 (${playbackState.queue.length})',
+                title: '当前播放队列 (${queue.length})',
                 trailing: Wrap(
                   spacing: 8,
                   children: [
-                    if (playbackState.queue.length > 1)
+                    if (queue.length > 1)
                       PrismButton(
                         label: '清空待播',
                         glyph: AppGlyphs.trash,
@@ -267,7 +277,7 @@ class _PlaylistsAndQueuePageState
                   ],
                 ),
                 children: [
-                  if (playbackState.queue.isEmpty)
+                  if (queue.isEmpty)
                     Padding(
                       padding: const EdgeInsets.all(20),
                       child: Center(
@@ -281,19 +291,17 @@ class _PlaylistsAndQueuePageState
                       ),
                     )
                   else
-                    for (var i = 0; i < playbackState.queue.length; i++)
+                    for (var i = 0; i < queue.length; i++)
                       _buildQueueRow(
                         context,
                         cs: cs,
                         index: i,
-                        total: playbackState.queue.length,
-                        track: playbackState.queue[i],
-                        isCurrent: i == playbackState.currentIndex,
-                        isPlaying:
-                            i == playbackState.currentIndex &&
-                            playbackState.isPlaying,
+                        total: queue.length,
+                        track: queue[i],
+                        isCurrent: i == currentIndex,
+                        isPlaying: i == currentIndex && isPlaying,
                         onPlay: () {
-                          final target = playbackState.queue[i];
+                          final target = queue[i];
                           unawaited(playbackNotifier.playTrack(target));
                           uiNotifier.setCustomSeedColor(target.seedColor);
                         },
@@ -472,21 +480,9 @@ class _PlaylistsAndQueuePageState
           Row(
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '无缝衔接播放 (Gapless)',
-                      style: AppTextStyle.subheadline.of(context),
-                    ),
-                    Text(
-                      '专辑曲目之间消除静默停顿',
-                      style: AppTextStyle.caption2.of(
-                        context,
-                        color: cs.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  '无缝播放 (Gapless)',
+                  style: AppTextStyle.subheadline.of(context),
                 ),
               ),
               Switch(

@@ -126,11 +126,15 @@ class _LiquidPlayerAppState extends ConsumerState<LiquidPlayerApp> {
         theme: ThemeData(
           useMaterial3: true,
           colorScheme: lightScheme,
+          fontFamily: kAppPrimaryFontFamily,
+          fontFamilyFallback: kAppFontFamilyFallback,
           scaffoldBackgroundColor: SurfaceLevel.page.colorOf(lightScheme),
         ),
         darkTheme: ThemeData(
           useMaterial3: true,
           colorScheme: darkScheme,
+          fontFamily: kAppPrimaryFontFamily,
+          fontFamilyFallback: kAppFontFamilyFallback,
           scaffoldBackgroundColor: SurfaceLevel.page.colorOf(darkScheme),
         ),
         home: const Scaffold(

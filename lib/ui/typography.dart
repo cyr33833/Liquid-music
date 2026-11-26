@@ -1,6 +1,16 @@
 import 'package:flutter/material.dart' show Theme;
 import 'package:flutter/widgets.dart';
 
+/// Primary Latin/numeric typeface (`Google Sans Flex`) with Chinese fallback
+/// to Microsoft YaHei (`微软雅黑`) on Windows and CJK system sans elsewhere.
+const String kAppPrimaryFontFamily = 'GoogleSans';
+const List<String> kAppFontFamilyFallback = [
+  'Microsoft YaHei',
+  'Microsoft YaHei UI',
+  'PingFang SC',
+  'Noto Sans CJK SC',
+];
+
 /// Apple's iOS Dynamic Type scale at default size (in dp), plus [display] and
 /// [pageTitle]. Every text widget in `lib/` uses `AppTextStyle.<role>.of(context)`.
 enum AppTextStyle {
@@ -37,13 +47,18 @@ enum AppTextStyle {
     String? fontFamily,
   }) {
     final defaultColor = Theme.of(context).colorScheme.onSurface;
+    final resolvedWeight = emphasized ? emphasizedWeight : weight;
     return TextStyle(
       fontSize: size,
       height: leading / size,
-      fontWeight: emphasized ? emphasizedWeight : weight,
+      fontWeight: resolvedWeight,
+      fontVariations: [
+        FontVariation.weight(resolvedWeight.value.toDouble()),
+      ],
       letterSpacing: 0,
       color: color ?? defaultColor,
-      fontFamily: fontFamily,
+      fontFamily: fontFamily ?? kAppPrimaryFontFamily,
+      fontFamilyFallback: kAppFontFamilyFallback,
       decoration: TextDecoration.none,
     );
   }
@@ -60,8 +75,13 @@ enum AppTextStyle {
       fontSize: size,
       height: leading / size,
       fontWeight: weight,
+      fontVariations: [
+        FontVariation.weight(weight.value.toDouble()),
+      ],
       letterSpacing: 0,
       color: color ?? defaultColor,
+      fontFamily: kAppPrimaryFontFamily,
+      fontFamilyFallback: kAppFontFamilyFallback,
       decoration: TextDecoration.none,
     );
   }

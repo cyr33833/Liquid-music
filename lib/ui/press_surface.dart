@@ -632,7 +632,6 @@ class PrismButton extends StatelessWidget {
           style: LiquidGlassStyle.regular(colorScheme),
           corner: AppCorner.full,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          interactiveGlow: true,
           child: inner,
         ),
       );
@@ -696,7 +695,6 @@ class PrismIconButton extends StatelessWidget {
           child: LiquidGlassPane(
             style: LiquidGlassStyle.regular(colorScheme),
             corner: AppCorner.full,
-            interactiveGlow: true,
             child: iconWidget,
           ),
         ),
@@ -799,6 +797,19 @@ class TrackArtworkBox extends StatelessWidget {
     this.isActive = false,
   });
 
+  static final Map<String, bool> _existsCache = <String, bool>{};
+
+  static bool _fileExistsCached(String path) {
+    final cached = _existsCache[path];
+    if (cached != null) return cached;
+    if (_existsCache.length >= 2048) {
+      _existsCache.clear();
+    }
+    final exists = File(path).existsSync();
+    _existsCache[path] = exists;
+    return exists;
+  }
+
   final Color seedColor;
   final String? artworkPath;
   final double size;
@@ -811,7 +822,7 @@ class TrackArtworkBox extends StatelessWidget {
     final resolvedCorner = corner ?? AppCorner.fit(size);
     final shape = AppShape.all(resolvedCorner);
     final path = artworkPath;
-    if (path != null && path.isNotEmpty && File(path).existsSync()) {
+    if (path != null && path.isNotEmpty && _fileExistsCached(path)) {
       return SizedBox.square(
         dimension: size,
         child: ClipPath(
@@ -825,8 +836,12 @@ class TrackArtworkBox extends StatelessWidget {
               Image.file(
                 File(path),
                 fit: BoxFit.cover,
+                gaplessPlayback: true,
                 cacheWidth: (size * 2).round().clamp(64, 600),
-                errorBuilder: (_, _, _) => _fallback(shape),
+                errorBuilder: (_, _, _) {
+                  _existsCache[path] = false;
+                  return _fallback(shape);
+                },
               ),
               if (isActive)
                 ColoredBox(

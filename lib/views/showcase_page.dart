@@ -41,33 +41,96 @@ const List<NavigationDestinationSpec> kAppDestinations = [
 
 /// Primary adaptive FlClash-styled navigation screen:
 /// Switches cleanly between the 4 flagship destinations and hosts the
-/// floating Liquid Glass MiniPlayer and top feedback pill banner.
+/// isolated floating Liquid Glass MiniPlayer and top feedback pill banner.
 class LiquidShowcaseScreen extends ConsumerWidget {
   const LiquidShowcaseScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final uiState = ref.watch(appUiProvider);
+    final shellState = ref.watch(
+      appUiProvider.select(
+        (s) => (
+          s.selectedNavIndex,
+          s.sidebarTranslucent,
+          s.sidebarExpanded,
+          s.alwaysOnTop,
+        ),
+      ),
+    );
     final uiNotifier = ref.read(appUiProvider.notifier);
-    final libraryState = ref.watch(libraryProvider);
+
+    final pageIndex = shellState.$1.clamp(
+      0,
+      kAppDestinations.length - 1,
+    );
+
+    final Widget activePage = switch (pageIndex) {
+      0 => const LibraryPage(key: ValueKey('nav_page_0')),
+      1 => const PlaylistsAndQueuePage(key: ValueKey('nav_page_1')),
+      2 => const ListeningStatsPage(key: ValueKey('nav_page_2')),
+      _ => const SettingsPage(key: ValueKey('nav_page_3')),
+    };
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Positioned.fill(
+          child: LiquidNavigationShell(
+            destinations: kAppDestinations,
+            selectedIndex: pageIndex,
+            onSelectDestination: uiNotifier.selectDestination,
+            miniPlayer: const _ConnectedFloatingMiniPlayer(),
+            sidebarTranslucent: shellState.$2,
+            sidebarExpanded: shellState.$3,
+            onToggleSidebar: uiNotifier.toggleSidebarExpanded,
+            alwaysOnTop: shellState.$4,
+            onToggleAlwaysOnTop: () => unawaited(uiNotifier.toggleAlwaysOnTop()),
+            body: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              child: activePage,
+            ),
+          ),
+        ),
+        Positioned(
+          top:
+              MediaQuery.paddingOf(context).top +
+              (Platform.isWindows ? 44.0 : 12.0),
+          left: 24,
+          right: 24,
+          child: const _FeedbackOverlayBanner(),
+        ),
+      ],
+    );
+  }
+}
+
+class _ConnectedFloatingMiniPlayer extends ConsumerWidget {
+  const _ConnectedFloatingMiniPlayer();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
     final playbackState = ref.watch(playbackProvider);
     final playbackNotifier = ref.read(playbackProvider.notifier);
-    final feedbackBanner = ref.watch(appFeedbackProvider);
+    final uiNotifier = ref.read(appUiProvider.notifier);
+    final demoTrack = ref.watch(appUiProvider.select((s) => s.activeTrack));
+    final demoSeedColor = ref.watch(appUiProvider.select((s) => s.seedColor));
+    final demoIsPlaying = ref.watch(appUiProvider.select((s) => s.isPlaying));
 
     final activeTrack = playbackState.currentTrack;
-    var isFavorite = activeTrack?.isFavorite ?? false;
-    if (activeTrack != null) {
-      for (final item in libraryState.tracks) {
-        if (item.id == activeTrack.id) {
-          isFavorite = item.isFavorite;
-          break;
-        }
-      }
-    }
+    final isFavorite = activeTrack == null
+        ? false
+        : ref.watch(
+            libraryProvider.select((lib) {
+              for (final item in lib.tracks) {
+                if (item.id == activeTrack.id) return item.isFavorite;
+              }
+              return activeTrack.isFavorite;
+            }),
+          );
 
-    final demoTrack = uiState.activeTrack;
     final lyricPair = playbackState.currentLyricPair;
-
     final miniData = activeTrack != null
         ? MiniPlayerPreviewData(
             title: activeTrack.title,
@@ -89,9 +152,9 @@ class LiquidShowcaseScreen extends ConsumerWidget {
             artist: demoTrack.artist,
             album: demoTrack.album,
             formatBadge: demoTrack.formatBadge,
-            accentColor: uiState.seedColor,
+            accentColor: demoSeedColor,
             isFavorite: false,
-            isPlaying: uiState.isPlaying,
+            isPlaying: demoIsPlaying,
             progress: demoTrack.progress,
             positionLabel: demoTrack.positionLabel,
             durationLabel: demoTrack.durationLabel,
@@ -99,111 +162,80 @@ class LiquidShowcaseScreen extends ConsumerWidget {
             translatedLyric: demoTrack.translatedLyric,
           );
 
-    final pageIndex = uiState.selectedNavIndex.clamp(
-      0,
-      kAppDestinations.length - 1,
-    );
-
-    final Widget activePage = switch (pageIndex) {
-      0 => const LibraryPage(key: ValueKey('nav_page_0')),
-      1 => const PlaylistsAndQueuePage(key: ValueKey('nav_page_1')),
-      2 => const ListeningStatsPage(key: ValueKey('nav_page_2')),
-      _ => const SettingsPage(key: ValueKey('nav_page_3')),
-    };
-
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: LiquidNavigationShell(
-            destinations: kAppDestinations,
-            selectedIndex: pageIndex,
-            onSelectDestination: uiNotifier.selectDestination,
-            miniPlayerData: miniData,
-            sidebarTranslucent: uiState.sidebarTranslucent,
-            sidebarExpanded: uiState.sidebarExpanded,
-            onToggleSidebar: uiNotifier.toggleSidebarExpanded,
-            alwaysOnTop: uiState.alwaysOnTop,
-            onToggleAlwaysOnTop: () => unawaited(uiNotifier.toggleAlwaysOnTop()),
-            onTogglePlay: () {
-              if (activeTrack != null) {
-                unawaited(playbackNotifier.togglePlayPause());
-              } else {
-                uiNotifier.togglePlay();
-              }
-            },
-            onNextTrack: () {
-              if (playbackState.queue.isNotEmpty) {
-                unawaited(playbackNotifier.playNext());
-              } else {
-                uiNotifier.nextTrack();
-              }
-            },
-            onPreviousTrack: () {
-              if (playbackState.queue.isNotEmpty) {
-                unawaited(playbackNotifier.playPrevious());
-              }
-            },
-            onToggleFavorite: activeTrack == null
-                ? null
-                : () {
-                    ref
-                        .read(libraryProvider.notifier)
-                        .toggleFavorite(activeTrack.id);
-                    playbackNotifier.syncQueueFromLibrary(
-                      ref.read(libraryProvider).tracks,
-                    );
-                  },
-            onSeekFraction: activeTrack == null
-                ? null
-                : (fraction) {
-                    final total = playbackState.durationMs > 0
-                        ? playbackState.durationMs
-                        : activeTrack.durationMs;
-                    final safeTotal = math.max(1000, total);
-                    unawaited(
-                      playbackNotifier.seekTo((fraction * safeTotal).round()),
-                    );
-                  },
-            onOpenNowPlaying: () {
-              unawaited(
-                showNowPlayingModal(
-                  context,
-                  fallbackOriginalLyric: demoTrack.originalLyric,
-                  fallbackTranslatedLyric: demoTrack.translatedLyric,
-                ),
+    return FloatingMiniPlayer(
+      data: miniData,
+      onTogglePlay: () {
+        if (activeTrack != null) {
+          unawaited(playbackNotifier.togglePlayPause());
+        } else {
+          uiNotifier.togglePlay();
+        }
+      },
+      onNextTrack: () {
+        if (playbackState.queue.isNotEmpty) {
+          unawaited(playbackNotifier.playNext());
+        } else {
+          uiNotifier.nextTrack();
+        }
+      },
+      onPreviousTrack: () {
+        if (playbackState.queue.isNotEmpty) {
+          unawaited(playbackNotifier.playPrevious());
+        }
+      },
+      onToggleFavorite: activeTrack == null
+          ? null
+          : () {
+              ref
+                  .read(libraryProvider.notifier)
+                  .toggleFavorite(activeTrack.id);
+              playbackNotifier.syncQueueFromLibrary(
+                ref.read(libraryProvider).tracks,
               );
             },
-            body: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 220),
-              switchInCurve: Curves.easeOutCubic,
-              switchOutCurve: Curves.easeInCubic,
-              child: activePage,
-            ),
+      onSeekFraction: activeTrack == null
+          ? null
+          : (fraction) {
+              final total = playbackState.durationMs > 0
+                  ? playbackState.durationMs
+                  : activeTrack.durationMs;
+              final safeTotal = math.max(1000, total);
+              unawaited(
+                playbackNotifier.seekTo((fraction * safeTotal).round()),
+              );
+            },
+      onTap: () {
+        unawaited(
+          showNowPlayingModal(
+            context,
+            fallbackOriginalLyric: demoTrack.originalLyric,
+            fallbackTranslatedLyric: demoTrack.translatedLyric,
           ),
+        );
+      },
+    );
+  }
+}
+
+class _FeedbackOverlayBanner extends ConsumerWidget {
+  const _FeedbackOverlayBanner();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final feedbackBanner = ref.watch(appFeedbackProvider);
+    if (feedbackBanner == null) {
+      return const SizedBox.shrink();
+    }
+    return Center(
+      child: PressSurface(
+        onPressed: () => ref.read(appFeedbackProvider.notifier).dismiss(),
+        shape: AppShape.full,
+        child: StatusChip(
+          label: feedbackBanner.message,
+          tone: feedbackBanner.tone,
+          glyph: feedbackBanner.glyph,
         ),
-        if (feedbackBanner != null)
-          Positioned(
-            top: MediaQuery.paddingOf(context).top +
-                (Platform.isWindows ? 44.0 : 12.0),
-            left: 24,
-            right: 24,
-            child: IgnorePointer(
-              ignoring: false,
-              child: Center(
-                child: PressSurface(
-                  onPressed: () =>
-                      ref.read(appFeedbackProvider.notifier).dismiss(),
-                  shape: AppShape.full,
-                  child: StatusChip(
-                    label: feedbackBanner.message,
-                    tone: feedbackBanner.tone,
-                    glyph: feedbackBanner.glyph,
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
+      ),
     );
   }
 }

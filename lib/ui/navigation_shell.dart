@@ -71,31 +71,39 @@ class LiquidNavigationShell extends StatelessWidget {
     required this.destinations,
     required this.selectedIndex,
     required this.onSelectDestination,
-    required this.miniPlayerData,
-    required this.onTogglePlay,
-    required this.onNextTrack,
+    this.miniPlayer,
+    this.miniPlayerData,
+    this.onTogglePlay,
+    this.onNextTrack,
     this.onPreviousTrack,
     this.onToggleFavorite,
     this.onSeekFraction,
-    required this.onOpenNowPlaying,
+    this.onOpenNowPlaying,
     this.sidebarTranslucent = false,
     this.sidebarExpanded = true,
     this.onToggleSidebar,
     this.alwaysOnTop = false,
     this.onToggleAlwaysOnTop,
     required this.body,
-  });
+  }) : assert(
+         miniPlayer != null ||
+             (miniPlayerData != null &&
+                 onTogglePlay != null &&
+                 onNextTrack != null &&
+                 onOpenNowPlaying != null),
+       );
 
   final List<NavigationDestinationSpec> destinations;
   final int selectedIndex;
   final ValueChanged<int> onSelectDestination;
-  final MiniPlayerPreviewData miniPlayerData;
-  final VoidCallback onTogglePlay;
-  final VoidCallback onNextTrack;
+  final Widget? miniPlayer;
+  final MiniPlayerPreviewData? miniPlayerData;
+  final VoidCallback? onTogglePlay;
+  final VoidCallback? onNextTrack;
   final VoidCallback? onPreviousTrack;
   final VoidCallback? onToggleFavorite;
   final ValueChanged<double>? onSeekFraction;
-  final VoidCallback onOpenNowPlaying;
+  final VoidCallback? onOpenNowPlaying;
   final bool sidebarTranslucent;
   final bool sidebarExpanded;
   final VoidCallback? onToggleSidebar;
@@ -105,10 +113,24 @@ class LiquidNavigationShell extends StatelessWidget {
 
   static const double desktopBreakpoint = 680.0;
 
+  Widget _resolveMiniPlayer() {
+    if (miniPlayer != null) return miniPlayer!;
+    return FloatingMiniPlayer(
+      data: miniPlayerData!,
+      onTogglePlay: onTogglePlay!,
+      onNextTrack: onNextTrack!,
+      onPreviousTrack: onPreviousTrack,
+      onToggleFavorite: onToggleFavorite,
+      onSeekFraction: onSeekFraction,
+      onTap: onOpenNowPlaying!,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final pageColor = SurfaceLevel.page.colorOf(colorScheme);
+    final resolvedMiniPlayer = _resolveMiniPlayer();
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -156,15 +178,7 @@ class LiquidNavigationShell extends StatelessWidget {
                                       constraints: const BoxConstraints(
                                         maxWidth: 780,
                                       ),
-                                      child: FloatingMiniPlayer(
-                                        data: miniPlayerData,
-                                        onTogglePlay: onTogglePlay,
-                                        onNextTrack: onNextTrack,
-                                        onPreviousTrack: onPreviousTrack,
-                                        onToggleFavorite: onToggleFavorite,
-                                        onSeekFraction: onSeekFraction,
-                                        onTap: onOpenNowPlaying,
-                                      ),
+                                      child: resolvedMiniPlayer,
                                     ),
                                   ),
                                 ),
@@ -200,15 +214,7 @@ class LiquidNavigationShell extends StatelessWidget {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          FloatingMiniPlayer(
-                            data: miniPlayerData,
-                            onTogglePlay: onTogglePlay,
-                            onNextTrack: onNextTrack,
-                            onPreviousTrack: onPreviousTrack,
-                            onToggleFavorite: onToggleFavorite,
-                            onSeekFraction: onSeekFraction,
-                            onTap: onOpenNowPlaying,
-                          ),
+                          resolvedMiniPlayer,
                           const SizedBox(height: 10),
                           LiquidNavigationDock(
                             destinations: destinations,
@@ -457,15 +463,6 @@ class _DesktopChromeSidebar extends StatelessWidget {
                 const SizedBox(height: 4),
               ],
               const Spacer(),
-              if (expanded)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: StatusChip(
-                    label: LiquidGlassScope.modeOf(context).label,
-                    glyph: AppGlyphs.sparkles,
-                    tone: StatusChipTone.neutral,
-                  ),
-                ),
             ],
           ),
         ),
@@ -579,7 +576,6 @@ class LiquidNavigationDock extends StatelessWidget {
       style: LiquidGlassStyle.pill(colorScheme),
       corner: AppCorner.full,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      interactiveGlow: true,
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
@@ -684,7 +680,6 @@ class FloatingMiniPlayer extends StatelessWidget {
     return LiquidGlassPane(
       style: LiquidGlassStyle.tinted(colorScheme, data.accentColor),
       corner: AppCorner.xl,
-      interactiveGlow: true,
       child: PressSurface(
         shape: AppShape.xl,
         look: PressLook.ink,
@@ -772,7 +767,6 @@ class FloatingMiniPlayer extends StatelessWidget {
                     PrismIconButton(
                       glyph: AppGlyphs.skipPrevious,
                       tooltip: '上一首',
-                      glass: true,
                       size: 34,
                       onPressed: onPreviousTrack,
                     ),
@@ -789,7 +783,6 @@ class FloatingMiniPlayer extends StatelessWidget {
                   PrismIconButton(
                     glyph: AppGlyphs.skipNext,
                     tooltip: '下一首',
-                    glass: true,
                     size: 34,
                     onPressed: onNextTrack,
                   ),

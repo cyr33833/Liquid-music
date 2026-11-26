@@ -47,35 +47,14 @@ class ListeningStatsPage extends ConsumerWidget {
           sliver: SliverList.list(
             children: [
               // Clean page header
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '听歌统计与音质分析',
-                          style: AppTextStyle.headline.of(
-                            context,
-                            emphasized: true,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '汇总本地曲库格式分布、无损纯度及高频播放偏好',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTextStyle.caption1.of(
-                            context,
-                            color: cs.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+              Text(
+                '听歌统计与音质分析',
+                style: AppTextStyle.headline.of(
+                  context,
+                  emphasized: true,
+                ),
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 16),
 
               // 4 Bento Stat Cards
               LayoutBuilder(
@@ -90,28 +69,24 @@ class ListeningStatsPage extends ConsumerWidget {
                     (
                       title: '曲库规模',
                       value: '${stats.totalTracks} 首',
-                      sub: '含 ${stats.losslessTracks} 首无损音频',
                       glyph: AppGlyphs.musicNote,
                       accent: cs.primary,
                     ),
                     (
                       title: '无损纯度',
                       value: '$ratioPct%',
-                      sub: 'FLAC / WAV / ALAC 占比',
                       glyph: AppGlyphs.sparkles,
                       accent: cs.success,
                     ),
                     (
                       title: '累计播放',
                       value: '${stats.totalPlays} 次',
-                      sub: '本地曲目播放计数',
                       glyph: AppGlyphs.play,
                       accent: cs.tertiary,
                     ),
                     (
                       title: '聆听总时长',
                       value: stats.formattedListeningDuration,
-                      sub: '已记录播放累计时长',
                       glyph: AppGlyphs.timer,
                       accent: cs.secondary,
                     ),
@@ -167,16 +142,6 @@ class ListeningStatsPage extends ConsumerWidget {
                                           FontFeature.tabularFigures(),
                                         ],
                                       ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  m.sub,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AppTextStyle.caption2.of(
-                                    context,
-                                    color: cs.onSurfaceVariant,
-                                  ),
                                 ),
                               ],
                             ),

@@ -132,7 +132,6 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
                     style: LiquidGlassStyle.alert(cs),
                     corner: AppCorner.alert,
                     padding: const EdgeInsets.all(22),
-                    interactiveGlow: true,
                     child: LayoutBuilder(
                     builder: (context, constraints) {
                       final isWide = constraints.maxWidth >= 700;
@@ -367,7 +366,6 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
             PrismIconButton(
               glyph: AppGlyphs.skipPrevious,
               tooltip: '上一首',
-              glass: true,
               size: 40,
               onPressed: playbackNotifier.playPrevious,
             ),
@@ -383,7 +381,6 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
             PrismIconButton(
               glyph: AppGlyphs.skipNext,
               tooltip: '下一首',
-              glass: true,
               size: 40,
               onPressed: playbackNotifier.playNext,
             ),

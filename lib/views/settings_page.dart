@@ -141,7 +141,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final uiNotifier = ref.read(appUiProvider.notifier);
     final libState = ref.watch(libraryProvider);
     final libNotifier = ref.read(libraryProvider.notifier);
-    final playbackState = ref.watch(playbackProvider);
+    final backendName = ref.watch(
+      playbackProvider.select((s) => s.backendName),
+    );
     final rustStatus = ref.watch(rustCoreStatusProvider);
 
     final mediaPad = MediaQuery.paddingOf(context);
@@ -160,23 +162,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 '系统设置',
                 style: AppTextStyle.headline.of(context, emphasized: true),
               ),
-              const SizedBox(height: 2),
-              Text(
-                '外观材质分级、本地扫描目录管理、火山双语翻译凭据与底层引擎参数',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTextStyle.caption1.of(
-                  context,
-                  color: cs.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 16),
 
               // 1. Appearance & Liquid Glass
               PrismSection(
-                title: '外观与液态玻璃材质',
-                footer:
-                    '液态玻璃支持极致增强（实时背景模糊与边缘高光）、标准均衡及性能关闭三级降级。',
+                title: '外观与材质',
                 children: [
                   Padding(
                     padding: const EdgeInsets.all(16),
@@ -207,7 +197,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                         ),
                         const SizedBox(height: 14),
                         Text(
-                          '液态玻璃分级',
+                          '界面材质',
                           style: AppTextStyle.subheadline.of(
                             context,
                             emphasized: true,
@@ -217,16 +207,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                         ConnectedSegmentBar<LiquidGlassMode>(
                           values: LiquidGlassMode.values,
                           selected: uiState.glassMode,
-                          labelBuilder: (m) => switch (m) {
-                            LiquidGlassMode.ultra => '极致模糊',
-                            LiquidGlassMode.standard => '标准均衡',
-                            LiquidGlassMode.none => '高性能纯色',
-                          },
+                          labelBuilder: (m) => m.label,
                           onChanged: uiNotifier.setGlassMode,
                         ),
                         const SizedBox(height: 14),
                         Text(
-                          'Material You 配色风格',
+                          '配色风格',
                           style: AppTextStyle.subheadline.of(
                             context,
                             emphasized: true,
@@ -250,7 +236,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       color: cs.primary,
                     ),
                     title: 'OLED 纯黑深色背景',
-                    subtitle: '在深色模式下将页面底色降为 #000000，保留悬浮卡片层级对比',
                     trailing: Switch(
                       value: uiState.isPureBlack,
                       onChanged: uiNotifier.togglePureBlack,
@@ -263,7 +248,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       color: cs.primary,
                     ),
                     title: '侧边栏半透明材质',
-                    subtitle: '允许桌面端左侧导航栏在非性能关闭模式下透出背景玻璃感',
                     trailing: Switch(
                       value: uiState.sidebarTranslucent,
                       onChanged: uiNotifier.toggleSidebarTranslucent,
@@ -276,8 +260,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               // 2. Scan Directories Management
               PrismSection(
                 title: '本地曲库与扫描目录',
-                footer:
-                    '索引数据自动持久化保存至本地应用数据目录，支持多文件夹叠加扫描与快速增量刷新。',
                 children: [
                   Padding(
                     padding: const EdgeInsets.all(16),
@@ -391,7 +373,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
               // 4. Audio Engine & Rust Core Info
               PrismSection(
-                title: '音频播放与底层引擎信息',
+                title: '引擎信息',
                 children: [
                   PrismListRow(
                     leading: GlyphIcon(
@@ -400,7 +382,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       color: cs.primary,
                     ),
                     title: '音频播放后端',
-                    subtitle: playbackState.backendName,
+                    subtitle: backendName,
                     trailing: const StatusChip(
                       label: '已就绪',
                       tone: StatusChipTone.success,
@@ -412,9 +394,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       size: 18,
                       color: cs.primary,
                     ),
-                    title: 'Rust 标签与原子写入内核',
-                    subtitle:
-                        'v${rustStatus.version} · ${rustStatus.targetArch} · 支持 ${rustStatus.supportedFormats.join(" / ")}',
+                    title: 'Rust 标签内核',
+                    subtitle: 'v${rustStatus.version} · ${rustStatus.targetArch}',
                     trailing: StatusChip(
                       label: rustStatus.loftyReady ? 'lofty 就绪' : '离线回退',
                       tone: rustStatus.loftyReady
