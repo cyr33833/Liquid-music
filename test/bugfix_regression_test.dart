@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_player/core/app_version.dart';
 import 'package:liquid_player/database/library_database.dart';
 import 'package:liquid_player/main.dart';
 import 'package:liquid_player/models/track.dart';
@@ -10,6 +11,7 @@ import 'package:liquid_player/providers/library_provider.dart';
 import 'package:liquid_player/providers/playback_provider.dart';
 import 'package:liquid_player/ui/ui.dart';
 import 'package:liquid_player/views/candidate_lookup_sheet.dart';
+import 'package:liquid_player/views/fullscreen_lyrics_page.dart';
 import 'package:liquid_player/views/library_page.dart';
 import 'package:liquid_player/views/now_playing_modal.dart';
 import 'package:liquid_player/views/playlists_queue_page.dart';
@@ -145,6 +147,28 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.byType(NowPlayingModal), findsOneWidget);
           expect(tester.takeException(), isNull);
+
+          if (viewport.width < 700) {
+            final modalWidget = tester.widget<NowPlayingModal>(
+              find.byType(NowPlayingModal),
+            );
+            expect(modalWidget.isFullScreen, isTrue);
+
+            // Open Apple Music-style FullScreenLyricsPage via Lyrics menu button
+            await tester.tap(
+              find.byKey(const ValueKey('open_fullscreen_lyrics_btn')),
+            );
+            await tester.pumpAndSettle();
+            expect(find.byType(FullScreenLyricsPage), findsOneWidget);
+            expect(find.textContaining('[0'), findsNothing);
+            expect(tester.takeException(), isNull);
+
+            await tester.tap(
+              find.byKey(const ValueKey('lyrics_screen_close_btn')),
+            );
+            await tester.pumpAndSettle();
+            expect(find.byType(FullScreenLyricsPage), findsNothing);
+          }
 
           // Dismiss modal
           await tester.tap(find.byKey(const ValueKey('now_playing_close_btn')));
@@ -329,6 +353,59 @@ void main() {
       expect(db.scanDirectories, equals([p.normalize(dirA)]));
       expect(db.getById('t_b1'), isNull);
     });
+    testWidgets(
+      'TrackArtworkBox hides vertical equalizer overlay, Settings removes OLED Pure Black, and version matches pubspec.yaml',
+      (tester) async {
+        tester.view.physicalSize = const Size(1000, 820);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        await tester.pumpWidget(
+          const Directionality(
+            textDirection: TextDirection.ltr,
+            child: TrackArtworkBox(
+              seedColor: Color(0xFF0A84FF),
+              size: 72,
+              isActive: true,
+            ),
+          ),
+        );
+        final glyphFinder = find.byType(GlyphIcon);
+        expect(glyphFinder, findsOneWidget);
+        expect(
+          tester.widget<GlyphIcon>(glyphFinder).glyph,
+          isNot(AppGlyphs.equalizer),
+        );
+
+        await tester.pumpWidget(
+          const ProviderScope(
+            child: LiquidPlayerApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('设置'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('OLED 纯黑深色背景'), findsNothing);
+        await tester.scrollUntilVisible(
+          find.text(kAppVersionDisplay),
+          300,
+          scrollable: find.descendant(
+            of: find.byType(SettingsPage),
+            matching: find.byWidgetPredicate(
+              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+            ),
+          ),
+        );
+        expect(find.text(kAppVersionDisplay), findsOneWidget);
+
+        final pubspecContent = File('pubspec.yaml').readAsStringSync();
+        expect(pubspecContent, contains('version: $kAppVersionSpec'));
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }
 

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Centered solid black musical note inside the 66dp adaptive safe zone -->
+    <path
+        android:fillColor="#111111"
+        android:pathData="M56.5,31.0 L71.5,35.4 C73.0,35.8 74.0,37.1 74.0,38.7 L74.0,43.8 C74.0,45.2 72.7,46.1 71.3,45.7 L60.2,42.5 L60.2,64.8 C60.2,71.4 54.4,76.6 47.4,76.6 C41.2,76.6 36.4,72.4 36.4,67.0 C36.4,61.2 41.7,56.8 48.3,56.8 C50.8,56.8 53.0,57.4 54.8,58.5 L54.8,33.4 C54.8,31.9 55.6,30.8 56.5,31.0 Z" />
+</vector>

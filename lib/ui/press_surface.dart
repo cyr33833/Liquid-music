@@ -830,32 +830,15 @@ class TrackArtworkBox extends StatelessWidget {
             shape: shape,
             textDirection: Directionality.maybeOf(context),
           ),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Image.file(
-                File(path),
-                fit: BoxFit.cover,
-                gaplessPlayback: true,
-                cacheWidth: (size * 2).round().clamp(64, 600),
-                errorBuilder: (_, _, _) {
-                  _existsCache[path] = false;
-                  return _fallback(shape);
-                },
-              ),
-              if (isActive)
-                ColoredBox(
-                  color: Colors.black.withValues(alpha: 0.28),
-                  child: Center(
-                    child: GlyphIcon(
-                      AppGlyphs.equalizer,
-                      size: size * 0.44,
-                      color: Colors.white,
-                      fill: 1.0,
-                    ),
-                  ),
-                ),
-            ],
+          child: Image.file(
+            File(path),
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            cacheWidth: (size * 2).round().clamp(64, 600),
+            errorBuilder: (_, _, _) {
+              _existsCache[path] = false;
+              return _fallback(shape);
+            },
           ),
         ),
       );
@@ -880,7 +863,7 @@ class TrackArtworkBox extends StatelessWidget {
         ),
         child: Center(
           child: GlyphIcon(
-            isActive ? AppGlyphs.equalizer : glyph,
+            glyph,
             size: size * 0.46,
             color: Colors.white,
             fill: 1.0,

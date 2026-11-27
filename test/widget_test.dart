@@ -137,12 +137,11 @@ void main() {
       final dark = seededColorScheme(
         seedColor: seed,
         brightness: Brightness.dark,
-        isPureBlack: true,
       );
 
       expect(SurfaceLevel.page.colorOf(light).tone, lessThan(97));
       expect(SurfaceLevel.card.colorOf(light).tone, greaterThan(97));
-      expect(SurfaceLevel.page.colorOf(dark).toARGB32(), 0xFF000000);
+      expect(SurfaceLevel.page.colorOf(dark).tone, lessThan(12));
       expect(
         SurfaceLevel.card.colorOf(dark).tone,
         greaterThan(SurfaceLevel.page.colorOf(dark).tone),

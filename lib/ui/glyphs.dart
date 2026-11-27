@@ -27,6 +27,7 @@ enum GlyphId {
   sliders,
   check,
   chevronRight,
+  chevronDown,
   close,
   warning,
   musicNote,
@@ -80,6 +81,7 @@ abstract final class AppGlyphs {
     GlyphId.chevronRight,
     matchTextDirection: true,
   );
+  static const Glyph chevronDown = Glyph(GlyphId.chevronDown);
   static const Glyph close = Glyph(GlyphId.close);
   static const Glyph warning = Glyph(GlyphId.warning);
   static const Glyph musicNote = Glyph(GlyphId.musicNote);
@@ -523,6 +525,13 @@ class _GlyphPainter extends CustomPainter {
           ..moveTo(9.0, 6.0)
           ..lineTo(15.0, 12.0)
           ..lineTo(9.0, 18.0);
+        canvas.drawPath(path, strokePaint);
+
+      case GlyphId.chevronDown:
+        final path = Path()
+          ..moveTo(6.0, 9.0)
+          ..lineTo(12.0, 15.0)
+          ..lineTo(18.0, 9.0);
         canvas.drawPath(path, strokePaint);
 
       case GlyphId.close:

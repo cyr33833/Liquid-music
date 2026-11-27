@@ -1345,7 +1345,7 @@ class _NowPlayingHeroCard extends ConsumerWidget {
                         activeTrack?.title ?? demoTrack.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTextStyle.headline.of(
+                        style: AppTextStyle.title2.of(
                           context,
                           emphasized: true,
                         ),
@@ -1515,7 +1515,7 @@ class _TrackItemCard extends StatelessWidget {
                       track.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppTextStyle.subheadline.of(
+                      style: AppTextStyle.headline.of(
                         context,
                         emphasized: true,
                         color: isPlayingTrack ? cs.primary : cs.onSurface,

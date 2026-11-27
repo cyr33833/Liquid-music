@@ -653,7 +653,7 @@ class _PlaylistsAndQueuePageState
                   track.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AppTextStyle.subheadline.of(
+                  style: AppTextStyle.headline.of(
                     context,
                     emphasized: true,
                     color: isCurrent ? cs.primary : cs.onSurface,

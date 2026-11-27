@@ -6,6 +6,7 @@ import 'package:flutter/material.dart'
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/app_version.dart';
 import '../core/platform/android_platform_bridge.dart';
 import '../models/library_views.dart';
 import '../providers/feedback_provider.dart';
@@ -16,7 +17,7 @@ import '../ui/ui.dart';
 import 'candidate_lookup_sheet.dart';
 
 /// Clean FlClash-style Settings Page:
-/// 1. Appearance, Material You color styles, OLED Pure Black & Liquid Glass tiers
+/// 1. Appearance, Material You color styles & Liquid Glass tiers
 /// 2. Scan directories manager with native Windows FolderBrowserDialog picker
 /// 3. Volcengine MT credentials & HMAC-SHA256 connectivity check
 /// 4. Audio playback engine & Rust lofty core runtime details
@@ -241,18 +242,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       ],
                     ),
                   ),
-                  PrismListRow(
-                    leading: GlyphIcon(
-                      AppGlyphs.sparkles,
-                      size: 18,
-                      color: cs.primary,
-                    ),
-                    title: 'OLED 纯黑深色背景',
-                    trailing: Switch(
-                      value: uiState.isPureBlack,
-                      onChanged: uiNotifier.togglePureBlack,
-                    ),
-                  ),
                   if (!isMobileWidth && !Platform.isAndroid)
                     PrismListRow(
                       leading: GlyphIcon(
@@ -395,6 +384,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               PrismSection(
                 title: '引擎信息',
                 children: [
+                  PrismListRow(
+                    leading: GlyphIcon(
+                      AppGlyphs.musicNote,
+                      size: 18,
+                      color: cs.primary,
+                    ),
+                    title: '应用版本',
+                    subtitle: kAppVersionDisplay,
+                  ),
                   PrismListRow(
                     leading: GlyphIcon(
                       AppGlyphs.equalizer,

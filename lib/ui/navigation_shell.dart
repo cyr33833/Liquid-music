@@ -714,7 +714,7 @@ class FloatingMiniPlayer extends StatelessWidget {
                                     data.title,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: AppTextStyle.subheadline.of(
+                                    style: AppTextStyle.callout.of(
                                       context,
                                       emphasized: true,
                                     ),

@@ -137,9 +137,9 @@ void main() {
     });
   });
 
-  group('Phase 5.2: Full-App Regression Across Glass Tiers, Pure Black & Breakpoints', () {
+  group('Phase 5.2: Full-App Regression Across Glass Tiers & Breakpoints', () {
     testWidgets(
-      'App renders cleanly across Standard/None glass tiers, PureBlack OLED mode, and all 7 library tabs',
+      'App renders cleanly across Standard/None glass tiers and all 7 library tabs',
       (tester) async {
         tester.view.physicalSize = const Size(1280, 900);
         tester.view.devicePixelRatio = 1.0;
@@ -160,15 +160,12 @@ void main() {
         final uiNotifier = container.read(appUiProvider.notifier);
         final libNotifier = container.read(libraryProvider.notifier);
 
-        // Cycle through both LiquidGlassMode tiers + OLED PureBlack
+        // Cycle through both LiquidGlassMode tiers
         for (final mode in LiquidGlassMode.values) {
           uiNotifier.setGlassMode(mode);
           await tester.pumpAndSettle();
           expect(container.read(appUiProvider).glassMode, mode);
         }
-        uiNotifier.togglePureBlack(true);
-        await tester.pumpAndSettle();
-        expect(container.read(appUiProvider).isPureBlack, isTrue);
 
         // Cycle through all 7 LibraryBrowseTab views
         for (final tab in LibraryBrowseTab.values) {

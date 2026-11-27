@@ -99,7 +99,6 @@ class AppUiState {
     this.glassMode = LiquidGlassMode.standard,
     this.themeMode = ThemeMode.system,
     this.colorStyle = ColorStyle.vivid,
-    this.isPureBlack = false,
     this.sidebarTranslucent = false,
     this.sidebarExpanded = true,
     this.alwaysOnTop = false,
@@ -113,7 +112,6 @@ class AppUiState {
   final LiquidGlassMode glassMode;
   final ThemeMode themeMode;
   final ColorStyle colorStyle;
-  final bool isPureBlack;
   final bool sidebarTranslucent;
   final bool sidebarExpanded;
   final bool alwaysOnTop;
@@ -132,14 +130,12 @@ class AppUiState {
     seedColor: seedColor,
     brightness: brightness,
     style: colorStyle,
-    isPureBlack: isPureBlack,
   );
 
   AppUiState copyWith({
     LiquidGlassMode? glassMode,
     ThemeMode? themeMode,
     ColorStyle? colorStyle,
-    bool? isPureBlack,
     bool? sidebarTranslucent,
     bool? sidebarExpanded,
     bool? alwaysOnTop,
@@ -154,7 +150,6 @@ class AppUiState {
       glassMode: glassMode ?? this.glassMode,
       themeMode: themeMode ?? this.themeMode,
       colorStyle: colorStyle ?? this.colorStyle,
-      isPureBlack: isPureBlack ?? this.isPureBlack,
       sidebarTranslucent: sidebarTranslucent ?? this.sidebarTranslucent,
       sidebarExpanded: sidebarExpanded ?? this.sidebarExpanded,
       alwaysOnTop: alwaysOnTop ?? this.alwaysOnTop,
@@ -183,10 +178,6 @@ class AppUiNotifier extends Notifier<AppUiState> {
 
   void setColorStyle(ColorStyle style) {
     state = state.copyWith(colorStyle: style);
-  }
-
-  void togglePureBlack(bool value) {
-    state = state.copyWith(isPureBlack: value);
   }
 
   void toggleSidebarTranslucent(bool value) {

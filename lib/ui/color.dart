@@ -23,13 +23,10 @@ enum ColorStyle {
 ///   except [ColorStyle.tinted] which washes surfaces with 1/6 seed chroma (cap 10).
 /// - Dark mode spreads surface levels (`tones 6 -> 15 -> 21 -> 27`) and lifts
 ///   `onSurface` to tone 97 for balanced APCA contrast.
-/// - [isPureBlack] shifts the dark page background to OLED `#000000` while
-///   preserving distinct elevated tones for `card`, `block`, and `inset`.
 ColorScheme seededColorScheme({
   required Color seedColor,
   required Brightness brightness,
   ColorStyle style = ColorStyle.vivid,
-  bool isPureBlack = false,
 }) {
   final dark = brightness == Brightness.dark;
   final hsl = HSLColor.fromColor(seedColor);
@@ -147,7 +144,7 @@ ColorScheme seededColorScheme({
     surfaceTint: primaryColor,
   );
 
-  return baseScheme.toPureBlack(isPureBlack);
+  return baseScheme;
 }
 
 extension ColorExtension on Color {
@@ -188,25 +185,6 @@ extension ColorExtension on Color {
 }
 
 extension ColorSchemeExtension on ColorScheme {
-  ColorScheme toPureBlack(bool isPureBlack) {
-    if (!isPureBlack || brightness != Brightness.dark) {
-      return this;
-    }
-    final shift = surface.tone;
-    Color lower(Color color) => color.shiftTone(-shift * 0.65);
-
-    return copyWith(
-      surface: Colors.black,
-      surfaceDim: Colors.black,
-      surfaceContainerLowest: Colors.black,
-      surfaceContainerLow: lower(surfaceContainerLow),
-      surfaceContainer: lower(surfaceContainer),
-      surfaceContainerHigh: lower(surfaceContainerHigh),
-      surfaceContainerHighest: lower(surfaceContainerHighest),
-      surfaceBright: lower(surfaceBright),
-    );
-  }
-
   Color get modalScrim => alertScrim;
 
   Color get alertScrim =>
