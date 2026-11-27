@@ -15,6 +15,8 @@ import 'package:liquid_player/views/now_playing_modal.dart';
 import 'package:liquid_player/views/playlists_queue_page.dart';
 import 'package:liquid_player/views/settings_page.dart';
 import 'package:liquid_player/views/stats_page.dart';
+import 'package:path/path.dart' as p;
+import 'package:rust_core/rust_core.dart';
 
 TrackModel _sampleTrack(int idx, String filePath) {
   return TrackModel(
@@ -253,6 +255,79 @@ void main() {
 
       reloaded.removeScanDirectory(tempDir.path);
       expect(reloaded.scanDirectories, isEmpty);
+    });
+
+    test('Directory scan isolation blocks storage roots, avoids prefix collisions, and prunes removed directories', () {
+      expect(LibraryDatabase.isBlockedAndroidStorageRoot('/storage/emulated/0'), isTrue);
+      expect(LibraryDatabase.isBlockedAndroidStorageRoot('/storage/emulated/0/'), isTrue);
+      expect(LibraryDatabase.isBlockedAndroidStorageRoot('/sdcard'), isTrue);
+      expect(LibraryDatabase.isBlockedAndroidStorageRoot('/storage/self/primary'), isTrue);
+      expect(
+        LibraryDatabase.isBlockedAndroidStorageRoot('/storage/emulated/0/Music/Lossless'),
+        isFalse,
+      );
+
+      expect(
+        LibraryDatabase.isPathWithinDirectory(
+          '/storage/emulated/0/Music/Lossless/Album/track.flac',
+          '/storage/emulated/0/Music/Lossless',
+        ),
+        isTrue,
+      );
+      expect(
+        LibraryDatabase.isPathWithinDirectory(
+          '/storage/emulated/0/Music2/track.flac',
+          '/storage/emulated/0/Music',
+        ),
+        isFalse,
+      );
+
+      final db = LibraryDatabase();
+      const dirA = '/storage/emulated/0/Music/FolderA';
+      const dirB = '/storage/emulated/0/Music/FolderB';
+
+      ScannedTrack fakeScanned(String id, String filePath) {
+        final parent = filePath.substring(0, filePath.lastIndexOf('/'));
+        return ScannedTrack(
+          id: id,
+          filePath: filePath,
+          parentDir: parent,
+          fileName: '$id.flac',
+          fileSize: BigInt.from(1024),
+          modifiedMs: BigInt.from(1000),
+          title: id,
+          artist: 'Artist',
+          album: 'Album',
+          durationMs: BigInt.from(180000),
+          format: 'FLAC',
+          seedColorArgb: 0xFF0A84FF,
+        );
+      }
+
+      db.addScanDirectory(dirA);
+      final countA = db.replaceScannedTracksForDirectory(dirA, [
+        fakeScanned('t_a1', '$dirA/song1.flac'),
+        fakeScanned('t_leak', '$dirB/leaked.flac'),
+      ]);
+      expect(countA, 1);
+      expect(db.getById('t_a1'), isNotNull);
+      expect(db.getById('t_leak'), isNull);
+
+      db.addScanDirectory(dirB);
+      db.replaceScannedTracksForDirectory(dirB, [
+        fakeScanned('t_b1', '$dirB/song2.flac'),
+      ]);
+      expect(db.allTracks.length, 2);
+
+      // Removing dirA also prunes tracks inside dirA
+      db.removeScanDirectory(dirA);
+      expect(db.getById('t_a1'), isNull);
+      expect(db.getById('t_b1'), isNotNull);
+
+      // Switching to a single directory replaces previous directory scope completely
+      db.setSingleScanDirectory(dirA);
+      expect(db.scanDirectories, equals([p.normalize(dirA)]));
+      expect(db.getById('t_b1'), isNull);
     });
   });
 }

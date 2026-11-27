@@ -419,10 +419,16 @@ class LibraryNotifier extends Notifier<LibraryState> {
   }
 
   /// Loads persisted local tracks/playlists/favorites and automatically scans
-  /// the detected music directory when no real tracks are indexed yet.
+  /// the detected music directory on desktop when no real tracks are indexed yet.
+  /// On Android, users explicitly select target folders so broad storage
+  /// directories are never imported uninvited.
   Future<List<TrackModel>> bootstrapLibraryAndAutoScan() async {
     await _db.loadFromDisk();
     _refreshFromDb();
+
+    if (Platform.isAndroid) {
+      return state.tracks;
+    }
 
     final hasReal = _db.allTracks.any((t) => !t.filePath.startsWith('demo://'));
     if (hasReal) {
@@ -439,10 +445,16 @@ class LibraryNotifier extends Notifier<LibraryState> {
   Future<int> scanLocalDirectory(
     String dirPath, {
     String? artworkCacheDir,
+    bool replaceExistingDirs = false,
   }) async {
     final trimmed = dirPath.trim();
     if (trimmed.isEmpty) {
       state = state.copyWith(lastScanError: '扫描路径不能为空');
+      return 0;
+    }
+    if (Platform.isAndroid &&
+        LibraryDatabase.isBlockedAndroidStorageRoot(trimmed)) {
+      state = state.copyWith(lastScanError: '不能扫描手机存储根目录，请选择具体的音乐子文件夹');
       return 0;
     }
     final dir = Directory(trimmed);
@@ -466,21 +478,21 @@ class LibraryNotifier extends Notifier<LibraryState> {
         artworkCacheDir: resolvedCacheDir,
       );
 
-      _db.addScanDirectory(trimmed);
-      final count = _db.upsertScannedTracks(summary.tracks);
+      if (replaceExistingDirs) {
+        _db.setSingleScanDirectory(trimmed);
+      } else {
+        _db.addScanDirectory(trimmed);
+      }
+      final count = _db.replaceScannedTracksForDirectory(
+        trimmed,
+        summary.tracks,
+      );
+      _db.pruneTracksOutsideScanDirectories();
       await _db.saveToDisk();
 
-      final allTracks = _db.allTracks;
-      final realTracks = allTracks
-          .where((t) => !t.filePath.startsWith('demo://'))
-          .toList();
-      final effectiveTracks = realTracks.isNotEmpty ? realTracks : allTracks;
-
+      _refreshFromDb();
       state = state.copyWith(
         isScanning: false,
-        tracks: effectiveTracks,
-        playlists: _db.allPlaylists,
-        scanDirectories: _db.scanDirectories,
         lastScannedFilesChecked: summary.totalFilesChecked,
         lastScanElapsedMs: summary.elapsedMs.toInt(),
         lastScanRootDir: summary.rootDir,

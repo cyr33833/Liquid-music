@@ -62,8 +62,20 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             return;
           }
         }
-        final chosen = await AndroidPlatformBridge.pickDirectory();
-        if (chosen != null && chosen.isNotEmpty && mounted) {
+        final pickRes = await AndroidPlatformBridge.pickDirectoryWithResult();
+        if (!mounted) return;
+        if (pickRes.errorMessage != null) {
+          ref
+              .read(appFeedbackProvider.notifier)
+              .show(
+                pickRes.errorMessage!,
+                tone: StatusChipTone.warning,
+                glyph: AppGlyphs.warning,
+              );
+          return;
+        }
+        final chosen = pickRes.path;
+        if (chosen != null && chosen.isNotEmpty) {
           _dirController.text = chosen;
           await _scanPath(chosen);
         }
@@ -241,18 +253,19 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       onChanged: uiNotifier.togglePureBlack,
                     ),
                   ),
-                  PrismListRow(
-                    leading: GlyphIcon(
-                      AppGlyphs.sidebar,
-                      size: 18,
-                      color: cs.primary,
+                  if (!isMobileWidth && !Platform.isAndroid)
+                    PrismListRow(
+                      leading: GlyphIcon(
+                        AppGlyphs.sidebar,
+                        size: 18,
+                        color: cs.primary,
+                      ),
+                      title: '侧边栏半透明材质',
+                      trailing: Switch(
+                        value: uiState.sidebarTranslucent,
+                        onChanged: uiNotifier.toggleSidebarTranslucent,
+                      ),
                     ),
-                    title: '侧边栏半透明材质',
-                    trailing: Switch(
-                      value: uiState.sidebarTranslucent,
-                      onChanged: uiNotifier.toggleSidebarTranslucent,
-                    ),
-                  ),
                 ],
               ),
               const SizedBox(height: 18),
@@ -268,8 +281,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       runSpacing: 10,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        SizedBox(
-                          width: 320,
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 320),
                           child: TextField(
                             key: const ValueKey('settings_dir_input'),
                             controller: _dirController,
@@ -305,6 +318,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                                   final path = _dirController.text.trim();
                                   if (path.isNotEmpty) {
                                     await _scanPath(path);
+                                  } else if (Platform.isAndroid) {
+                                    await _pickFolder();
                                   } else {
                                     final detected = libNotifier
                                         .detectDefaultMusicDirectory();
@@ -356,8 +371,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                               onPressed: () {
                                 libNotifier.removeScanDirectory(dir);
                                 ref
+                                    .read(playbackProvider.notifier)
+                                    .syncQueueFromLibrary(
+                                      ref.read(libraryProvider).tracks,
+                                    );
+                                ref
                                     .read(appFeedbackProvider.notifier)
-                                    .show('已移除扫描目录记录');
+                                    .show('已移除扫描目录及所属曲目');
                               },
                             ),
                           ],

@@ -6,8 +6,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.provider.DocumentsContract
+import android.view.Display
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -36,6 +38,35 @@ class MainActivity : FlutterActivity() {
 
     private var pendingPermissionResult: MethodChannel.Result? = null
     private var pendingPickerResult: MethodChannel.Result? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        requestHighestRefreshRate()
+    }
+
+    private fun requestHighestRefreshRate() {
+        try {
+            val activeDisplay: Display? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay
+            }
+            val currentMode = activeDisplay?.mode ?: return
+            val bestMode = activeDisplay.supportedModes
+                .filter {
+                    it.physicalWidth == currentMode.physicalWidth &&
+                        it.physicalHeight == currentMode.physicalHeight
+                }
+                .maxByOrNull { it.refreshRate }
+                ?: return
+            if (bestMode.modeId != currentMode.modeId) {
+                window.attributes = window.attributes.apply {
+                    preferredDisplayModeId = bestMode.modeId
+                }
+            }
+        } catch (_: Throwable) {}
+    }
 
     private fun ensurePlayer(): ExoPlayer {
         exoPlayer?.let { return it }
@@ -172,23 +203,108 @@ class MainActivity : FlutterActivity() {
                         Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 )
             } catch (_: Throwable) {}
-            val resolvedPath = resolveTreeUriToFilePath(uri)
-            res?.success(resolvedPath)
+            when (val resolved = resolveTreeUriStrict(uri)) {
+                is TreeResolveResult.Path -> res?.success(resolved.path)
+                is TreeResolveResult.Failure -> res?.error(resolved.code, resolved.message, null)
+            }
         }
     }
 
-    private fun resolveTreeUriToFilePath(uri: Uri): String? {
-        if ("com.android.externalstorage.documents" == uri.authority) {
-            val docId = DocumentsContract.getTreeDocumentId(uri) ?: return null
-            if (docId.startsWith("primary:")) {
-                val rel = docId.removePrefix("primary:")
-                val base = Environment.getExternalStorageDirectory().absolutePath
-                return if (rel.isEmpty()) base else "$base/$rel"
+    private sealed interface TreeResolveResult {
+        data class Path(val path: String) : TreeResolveResult
+        data class Failure(val code: String, val message: String) : TreeResolveResult
+    }
+
+    private fun isBlockedStorageRoot(path: String): Boolean {
+        val normalized = path.trim().replace('\\', '/').trimEnd('/').ifEmpty { "/" }
+        val lower = normalized.lowercase()
+        if (lower == "/" || lower == "/storage" || lower == "/storage/emulated" ||
+            lower == "/storage/emulated/0" || lower == "/sdcard" || lower == "/storage/self/primary"
+        ) {
+            return true
+        }
+        val extRoot = Environment.getExternalStorageDirectory().absolutePath
+            .replace('\\', '/').trimEnd('/').lowercase()
+        return lower == extRoot
+    }
+
+    private fun resolveTreeUriStrict(uri: Uri): TreeResolveResult {
+        val authority = uri.authority ?: ""
+        val docId = try {
+            DocumentsContract.getTreeDocumentId(uri)
+        } catch (_: Throwable) {
+            null
+        } ?: return TreeResolveResult.Failure(
+            "UNRESOLVABLE_DIRECTORY",
+            "无法解析所选文件夹路径，请选择本机内部存储中的具体子目录"
+        )
+
+        val extBase = Environment.getExternalStorageDirectory().absolutePath.trimEnd('/')
+        var candidate: String? = null
+
+        if (docId.startsWith("primary:")) {
+            val rel = docId.removePrefix("primary:").trim('/')
+            if (rel.isEmpty()) {
+                return TreeResolveResult.Failure(
+                    "ROOT_STORAGE_BLOCKED",
+                    "不能直接扫描手机存储根目录，请选择具体的音乐子文件夹"
+                )
+            }
+            candidate = "$extBase/$rel"
+        } else if (docId.startsWith("home:")) {
+            val rel = docId.removePrefix("home:").trim('/')
+            candidate = if (rel.isEmpty()) {
+                "$extBase/Documents"
+            } else {
+                "$extBase/Documents/$rel"
+            }
+        } else if (docId.startsWith("raw:")) {
+            candidate = docId.removePrefix("raw:").trimEnd('/')
+        } else if (authority == "com.android.externalstorage.documents" && docId.contains(':')) {
+            val idx = docId.indexOf(':')
+            val volumeId = docId.substring(0, idx).trim('/')
+            val rel = docId.substring(idx + 1).trim('/')
+            if (volumeId.isNotEmpty()) {
+                if (rel.isEmpty()) {
+                    return TreeResolveResult.Failure(
+                        "ROOT_STORAGE_BLOCKED",
+                        "不能直接扫描存储卡根目录，请选择具体的音乐子文件夹"
+                    )
+                }
+                candidate = "/storage/$volumeId/$rel"
             }
         }
-        return Environment
-            .getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
-            ?.absolutePath
+
+        val rawPath = candidate?.trim()?.trimEnd('/')
+        if (rawPath.isNullOrEmpty()) {
+            return TreeResolveResult.Failure(
+                "UNRESOLVABLE_DIRECTORY",
+                "无法解析所选文件夹路径，请选择本机内部存储中的具体子目录"
+            )
+        }
+
+        val dirFile = File(rawPath)
+        val canonicalOrAbs = try {
+            dirFile.canonicalPath
+        } catch (_: Throwable) {
+            dirFile.absolutePath
+        }
+
+        if (isBlockedStorageRoot(rawPath) || isBlockedStorageRoot(canonicalOrAbs)) {
+            return TreeResolveResult.Failure(
+                "ROOT_STORAGE_BLOCKED",
+                "不能直接扫描手机存储根目录，请选择具体的音乐子文件夹"
+            )
+        }
+
+        if (!dirFile.exists() || !dirFile.isDirectory) {
+            return TreeResolveResult.Failure(
+                "UNRESOLVABLE_DIRECTORY",
+                "无法解析所选文件夹路径，请选择本机内部存储中的具体子目录"
+            )
+        }
+
+        return TreeResolveResult.Path(canonicalOrAbs)
     }
 
     private fun handleAudioMethod(call: MethodCall, result: MethodChannel.Result) {

@@ -427,6 +427,41 @@ class LibraryDatabase {
         .toList();
   }
 
+  static String _normalizeBoundaryPath(String input, {bool? windowsStyle}) {
+    final isWin = windowsStyle ?? Platform.isWindows;
+    var norm = input.trim().replaceAll('\\', '/');
+    while (norm.length > 1 && norm.endsWith('/')) {
+      norm = norm.substring(0, norm.length - 1);
+    }
+    return isWin ? norm.toLowerCase() : norm;
+  }
+
+  /// Blocks broad Android top-level storage roots so a SAF root selection or
+  /// legacy config never crawls every folder on the phone.
+  static bool isBlockedAndroidStorageRoot(String dirPath) {
+    final norm = _normalizeBoundaryPath(dirPath, windowsStyle: false)
+        .toLowerCase();
+    return norm == '/' ||
+        norm == '/storage' ||
+        norm == '/storage/emulated' ||
+        norm == '/storage/emulated/0' ||
+        norm == '/sdcard' ||
+        norm == '/storage/self/primary';
+  }
+
+  /// Strictly checks whether [filePath] resides inside [dirPath], preventing
+  /// sibling prefix collisions (e.g. `/Music2/a.flac` matching `/Music`).
+  static bool isPathWithinDirectory(String filePath, String dirPath) {
+    final isWin = Platform.isWindows ||
+        RegExp(r'^[A-Za-z]:[\\/]').hasMatch(dirPath) ||
+        RegExp(r'^[A-Za-z]:[\\/]').hasMatch(filePath);
+    final normFile = _normalizeBoundaryPath(filePath, windowsStyle: isWin);
+    final normDir = _normalizeBoundaryPath(dirPath, windowsStyle: isWin);
+    if (normFile.isEmpty || normDir.isEmpty) return false;
+    if (normDir == '/') return normFile.startsWith('/');
+    return normFile == normDir || normFile.startsWith('$normDir/');
+  }
+
   void addScanDirectory(String dirPath) {
     final normalized = p.normalize(dirPath);
     if (!_scanDirectories.contains(normalized)) {
@@ -434,9 +469,56 @@ class LibraryDatabase {
     }
   }
 
-  void removeScanDirectory(String dirPath) {
+  void setSingleScanDirectory(String dirPath) {
     final normalized = p.normalize(dirPath);
-    _scanDirectories.remove(normalized);
+    _scanDirectories
+      ..clear()
+      ..add(normalized);
+    pruneTracksOutsideScanDirectories();
+  }
+
+  void removeScanDirectory(String dirPath) {
+    final targetNorm = _normalizeBoundaryPath(dirPath);
+    _scanDirectories.removeWhere(
+      (d) => _normalizeBoundaryPath(d) == targetNorm,
+    );
+    pruneTracksOutsideScanDirectories();
+  }
+
+  /// Drops non-demo tracks whose files do not reside inside any active
+  /// registered directory in [_scanDirectories].
+  void pruneTracksOutsideScanDirectories() {
+    if (_scanDirectories.isEmpty) {
+      _tracksById.removeWhere((_, t) => !t.filePath.startsWith('demo://'));
+      return;
+    }
+    _tracksById.removeWhere((_, t) {
+      if (t.filePath.startsWith('demo://')) return false;
+      return !_scanDirectories.any(
+        (dir) => isPathWithinDirectory(t.filePath, dir),
+      );
+    });
+  }
+
+  /// Replaces the indexed tracks belonging to [dirPath] with [scannedList],
+  /// filtering strictly to files within [dirPath] while preserving user state
+  /// (`isFavorite`, `playCount`, `lastPlayedMs`).
+  int replaceScannedTracksForDirectory(
+    String dirPath,
+    List<ScannedTrack> scannedList,
+  ) {
+    final filtered = scannedList
+        .where((s) => isPathWithinDirectory(s.filePath, dirPath))
+        .toList();
+    final scannedIds = filtered.map((s) => s.id).toSet();
+
+    _tracksById.removeWhere((_, existing) {
+      if (existing.filePath.startsWith('demo://')) return false;
+      return isPathWithinDirectory(existing.filePath, dirPath) &&
+          !scannedIds.contains(existing.id);
+    });
+
+    return upsertScannedTracks(filtered);
   }
 
   /// Upserts scanned tracks while preserving existing user state (`isFavorite`,
@@ -490,7 +572,8 @@ class LibraryDatabase {
       final raw = await dbFile.readAsString();
       final decoded = jsonDecode(raw) as Map<String, dynamic>;
       final dirs = (decoded['scanDirectories'] as List<dynamic>? ?? const [])
-          .whereType<String>();
+          .whereType<String>()
+          .where((d) => !Platform.isAndroid || !isBlockedAndroidStorageRoot(d));
       _scanDirectories
         ..clear()
         ..addAll(dirs);
@@ -507,6 +590,9 @@ class LibraryDatabase {
           }
           _tracksById[track.id] = track;
         }
+      }
+      if (Platform.isAndroid || _scanDirectories.isNotEmpty) {
+        pruneTracksOutsideScanDirectories();
       }
 
       final playlistsJson = decoded['playlists'] as List<dynamic>? ?? const [];

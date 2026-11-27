@@ -85,28 +85,43 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           return;
         }
       }
-      final picked = await AndroidPlatformBridge.pickDirectory();
-      final targetPath = picked ?? libNotifier.detectDefaultMusicDirectory();
-      if (targetPath != null && targetPath.isNotEmpty) {
-        final count = await libNotifier.scanLocalDirectory(targetPath);
-        if (!mounted) return;
-        final libState = ref.read(libraryProvider);
-        if (libState.lastScanError != null) {
-          ref
-              .read(appFeedbackProvider.notifier)
-              .show(
-                libState.lastScanError!,
-                tone: StatusChipTone.error,
-                glyph: AppGlyphs.warning,
-              );
-        } else {
-          ref
-              .read(playbackProvider.notifier)
-              .syncQueueFromLibrary(libState.tracks);
-          ref
-              .read(appFeedbackProvider.notifier)
-              .show('已扫描并更新 $count 首本地曲目');
-        }
+      final pickRes = await AndroidPlatformBridge.pickDirectoryWithResult();
+      if (!mounted) return;
+      if (pickRes.errorMessage != null) {
+        ref
+            .read(appFeedbackProvider.notifier)
+            .show(
+              pickRes.errorMessage!,
+              tone: StatusChipTone.warning,
+              glyph: AppGlyphs.warning,
+            );
+        return;
+      }
+      final targetPath = pickRes.path;
+      if (targetPath == null || targetPath.isEmpty) {
+        return;
+      }
+      final count = await libNotifier.scanLocalDirectory(
+        targetPath,
+        replaceExistingDirs: true,
+      );
+      if (!mounted) return;
+      final libState = ref.read(libraryProvider);
+      if (libState.lastScanError != null) {
+        ref
+            .read(appFeedbackProvider.notifier)
+            .show(
+              libState.lastScanError!,
+              tone: StatusChipTone.error,
+              glyph: AppGlyphs.warning,
+            );
+      } else {
+        ref
+            .read(playbackProvider.notifier)
+            .syncQueueFromLibrary(libState.tracks);
+        ref
+            .read(appFeedbackProvider.notifier)
+            .show('已扫描所选目录：共 $count 首曲目');
       }
       return;
     }
