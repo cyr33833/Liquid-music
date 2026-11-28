@@ -126,6 +126,48 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       return;
     }
 
+    if (Platform.isWindows) {
+      try {
+        const script =
+            'Add-Type -AssemblyName System.Windows.Forms; '
+            '\$d = New-Object System.Windows.Forms.FolderBrowserDialog; '
+            '\$d.Description = "选择无损音乐目录"; '
+            'if (\$d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { '
+            'Write-Output \$d.SelectedPath }';
+        final result = await Process.run(
+          'powershell',
+          ['-NoProfile', '-STA', '-Command', script],
+        );
+        final path = result.stdout.toString().trim();
+        if (path.isEmpty || !mounted) {
+          return;
+        }
+        final count = await libNotifier.scanLocalDirectory(
+          path,
+          replaceExistingDirs: true,
+        );
+        if (!mounted) return;
+        final libState = ref.read(libraryProvider);
+        if (libState.lastScanError != null) {
+          ref
+              .read(appFeedbackProvider.notifier)
+              .show(
+                libState.lastScanError!,
+                tone: StatusChipTone.error,
+                glyph: AppGlyphs.warning,
+              );
+        } else {
+          ref
+              .read(playbackProvider.notifier)
+              .syncQueueFromLibrary(libState.tracks);
+          ref
+              .read(appFeedbackProvider.notifier)
+              .show('已扫描所选目录：共 $count 首曲目');
+        }
+        return;
+      } catch (_) {}
+    }
+
     final detected = libNotifier.detectDefaultMusicDirectory();
     if (detected != null) {
       final count = await libNotifier.scanLocalDirectory(detected);
@@ -148,33 +190,6 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
             .show('已刷新 $count 首本地曲目');
       }
       return;
-    }
-
-    if (Platform.isWindows) {
-      try {
-        const script =
-            'Add-Type -AssemblyName System.Windows.Forms; '
-            '\$d = New-Object System.Windows.Forms.FolderBrowserDialog; '
-            '\$d.Description = "选择无损音乐目录"; '
-            'if (\$d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { '
-            'Write-Output \$d.SelectedPath }';
-        final result = await Process.run(
-          'powershell',
-          ['-NoProfile', '-STA', '-Command', script],
-        );
-        final path = result.stdout.toString().trim();
-        if (path.isNotEmpty && mounted) {
-          final count = await libNotifier.scanLocalDirectory(path);
-          if (!mounted) return;
-          ref
-              .read(playbackProvider.notifier)
-              .syncQueueFromLibrary(ref.read(libraryProvider).tracks);
-          ref
-              .read(appFeedbackProvider.notifier)
-              .show('已扫描导入 $count 首音频');
-          return;
-        }
-      } catch (_) {}
     }
 
     if (mounted) {

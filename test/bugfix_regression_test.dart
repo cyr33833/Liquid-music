@@ -291,6 +291,12 @@ void main() {
         LibraryDatabase.isBlockedAndroidStorageRoot('/storage/emulated/0/Music/Lossless'),
         isFalse,
       );
+      expect(LibraryDatabase.isBlockedWindowsDriveRoot(r'C:\'), isTrue);
+      expect(LibraryDatabase.isBlockedWindowsDriveRoot('D:/'), isTrue);
+      expect(
+        LibraryDatabase.isBlockedWindowsDriveRoot(r'D:\Music\Lossless'),
+        isFalse,
+      );
 
       expect(
         LibraryDatabase.isPathWithinDirectory(

@@ -301,13 +301,20 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
   final math.Random _random = math.Random();
   bool _crossfadeAttenuated = false;
   DateTime? _lastPersistedAt;
+  late PlaybackStateStore _cachedStore;
+  PlaybackResumeState? _latestResumeSnapshot;
 
   AudioPlaybackEngine get _engine => ref.read(audioPlaybackEngineProvider);
   PlaybackStateStore get _stateStore => ref.read(playbackStateStoreProvider);
 
   @override
   PlaybackState build() {
+    _cachedStore = ref.read(playbackStateStoreProvider);
     ref.onDispose(() {
+      final snap = _latestResumeSnapshot;
+      if (snap != null) {
+        _cachedStore.saveSync(snap);
+      }
       _stopPollTimer();
       _stopSleepTimer();
     });
@@ -482,6 +489,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       isShuffle: state.isShuffle,
       speed: state.speed,
     );
+    _latestResumeSnapshot = resume;
     _lastPersistedAt = DateTime.now();
     if (sync) {
       _stateStore.saveSync(resume);

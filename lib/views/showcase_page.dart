@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/window/desktop_window_controller.dart';
 import '../providers/feedback_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/playback_provider.dart';
@@ -85,6 +86,12 @@ class LiquidShowcaseScreen extends ConsumerWidget {
             onToggleSidebar: uiNotifier.toggleSidebarExpanded,
             alwaysOnTop: shellState.$4,
             onToggleAlwaysOnTop: () => unawaited(uiNotifier.toggleAlwaysOnTop()),
+            onCloseWindow: () {
+              ref
+                  .read(playbackProvider.notifier)
+                  .persistCurrentStateNow(sync: true);
+              unawaited(DesktopWindowController.close());
+            },
             body: AnimatedSwitcher(
               duration: const Duration(milliseconds: 220),
               switchInCurve: Curves.easeOutCubic,

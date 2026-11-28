@@ -84,6 +84,7 @@ class LiquidNavigationShell extends StatelessWidget {
     this.onToggleSidebar,
     this.alwaysOnTop = false,
     this.onToggleAlwaysOnTop,
+    this.onCloseWindow,
     required this.body,
   }) : assert(
          miniPlayer != null ||
@@ -109,6 +110,7 @@ class LiquidNavigationShell extends StatelessWidget {
   final VoidCallback? onToggleSidebar;
   final bool alwaysOnTop;
   final VoidCallback? onToggleAlwaysOnTop;
+  final VoidCallback? onCloseWindow;
   final Widget body;
 
   static const double desktopBreakpoint = 680.0;
@@ -161,6 +163,7 @@ class LiquidNavigationShell extends StatelessWidget {
                           _DesktopWindowTitleStrip(
                             alwaysOnTop: alwaysOnTop,
                             onToggleAlwaysOnTop: onToggleAlwaysOnTop,
+                            onCloseWindow: onCloseWindow,
                           ),
                         Expanded(
                           child: Stack(
@@ -239,10 +242,12 @@ class _DesktopWindowTitleStrip extends StatefulWidget {
   const _DesktopWindowTitleStrip({
     required this.alwaysOnTop,
     this.onToggleAlwaysOnTop,
+    this.onCloseWindow,
   });
 
   final bool alwaysOnTop;
   final VoidCallback? onToggleAlwaysOnTop;
+  final VoidCallback? onCloseWindow;
 
   @override
   State<_DesktopWindowTitleStrip> createState() =>
@@ -295,7 +300,7 @@ class _DesktopWindowTitleStripState extends State<_DesktopWindowTitleStrip> {
             tooltip: '关闭',
             destructive: true,
             colorOnHover: cs.destructive,
-            onPressed: DesktopWindowController.close,
+            onPressed: widget.onCloseWindow ?? DesktopWindowController.close,
           ),
           const SizedBox(width: 6),
         ],

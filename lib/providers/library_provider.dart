@@ -457,6 +457,11 @@ class LibraryNotifier extends Notifier<LibraryState> {
       state = state.copyWith(lastScanError: '不能扫描手机存储根目录，请选择具体的音乐子文件夹');
       return 0;
     }
+    if (Platform.isWindows &&
+        LibraryDatabase.isBlockedWindowsDriveRoot(trimmed)) {
+      state = state.copyWith(lastScanError: '不能直接扫描整个磁盘根目录，请选择具体的音乐文件夹');
+      return 0;
+    }
     final dir = Directory(trimmed);
     if (!dir.existsSync()) {
       state = state.copyWith(lastScanError: '目录不存在: $trimmed');

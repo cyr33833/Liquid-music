@@ -307,7 +307,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                                   final path = _dirController.text.trim();
                                   if (path.isNotEmpty) {
                                     await _scanPath(path);
-                                  } else if (Platform.isAndroid) {
+                                  } else if (Platform.isAndroid ||
+                                      Platform.isWindows) {
                                     await _pickFolder();
                                   } else {
                                     final detected = libNotifier

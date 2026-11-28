@@ -45,3 +45,6 @@ app.*.map.json
 
 # Read-only reference repositories (never commit)
 /references/
+
+# Release distribution packages
+/dist/

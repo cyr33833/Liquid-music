@@ -449,6 +449,12 @@ class LibraryDatabase {
         norm == '/storage/self/primary';
   }
 
+  /// Blocks scanning an entire Windows drive root such as `C:\` or `D:/`.
+  static bool isBlockedWindowsDriveRoot(String dirPath) {
+    final trimmed = dirPath.trim();
+    return RegExp(r'^[A-Za-z]:[\\/]*$').hasMatch(trimmed);
+  }
+
   /// Strictly checks whether [filePath] resides inside [dirPath], preventing
   /// sibling prefix collisions (e.g. `/Music2/a.flac` matching `/Music`).
   static bool isPathWithinDirectory(String filePath, String dirPath) {
