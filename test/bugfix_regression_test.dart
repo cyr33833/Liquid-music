@@ -1,10 +1,11 @@
 import 'dart:io';
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/widgets.dart' hide RepeatMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_player/core/app_version.dart';
 import 'package:liquid_player/database/library_database.dart';
+import 'package:liquid_player/database/playback_state_store.dart';
 import 'package:liquid_player/main.dart';
 import 'package:liquid_player/models/track.dart';
 import 'package:liquid_player/providers/library_provider.dart';
@@ -404,6 +405,78 @@ void main() {
         final pubspecContent = File('pubspec.yaml').readAsStringSync();
         expect(pubspecContent, contains('version: $kAppVersionSpec'));
         expect(tester.takeException(), isNull);
+      },
+    );
+
+    test(
+      'PlaybackStateStore and PlaybackNotifier restore last played track, position, and resume seamlessly across restarts',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp('liquid_resume_');
+        addTearDown(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 40));
+          if (tempDir.existsSync()) {
+            try {
+              await tempDir.delete(recursive: true);
+            } catch (_) {}
+          }
+        });
+
+        final tracks = <TrackModel>[
+          for (var i = 0; i < 4; i++)
+            _sampleTrack(i, p.join(tempDir.path, 'track_$i.flac')),
+        ];
+
+        final store = PlaybackStateStore(storageDirPath: tempDir.path);
+
+        final container1 = ProviderContainer(
+          overrides: [
+            playbackStateStoreProvider.overrideWithValue(store),
+          ],
+        );
+        addTearDown(container1.dispose);
+
+        final notifier1 = container1.read(playbackProvider.notifier);
+        await notifier1.playTrack(
+          tracks[2],
+          newQueue: tracks,
+          enablePolling: false,
+        );
+        notifier1.toggleShuffle();
+        notifier1.cycleRepeatMode();
+        await notifier1.seekTo(74500);
+        await notifier1.togglePlayPause(enablePolling: false);
+        notifier1.persistCurrentStateNow(sync: true);
+
+        final loadedRaw = await store.load();
+        expect(loadedRaw, isNotNull);
+        expect(loadedRaw!.trackId, tracks[2].id);
+        expect(loadedRaw.positionMs, 74500);
+
+        // Simulate fresh cold restart with a brand new ProviderContainer
+        final container2 = ProviderContainer(
+          overrides: [
+            playbackStateStoreProvider.overrideWithValue(store),
+          ],
+        );
+        addTearDown(container2.dispose);
+
+        final notifier2 = container2.read(playbackProvider.notifier);
+        await notifier2.restoreFromLibraryAndSavedState(tracks);
+
+        final restored = container2.read(playbackProvider);
+        expect(restored.currentTrack?.id, tracks[2].id);
+        expect(restored.currentIndex, 2);
+        expect(restored.positionMs, 74500);
+        expect(restored.isPlaying, isFalse);
+        expect(restored.isShuffle, isTrue);
+        expect(restored.repeatMode, RepeatMode.one);
+
+        // Tapping Play resumes right from saved timestamp (~74500 ms) instead of 0
+        await notifier2.togglePlayPause(enablePolling: false);
+        final resumed = container2.read(playbackProvider);
+        expect(resumed.isPlaying, isTrue);
+        expect(resumed.currentTrack?.id, tracks[2].id);
+        expect(resumed.positionMs, greaterThanOrEqualTo(74500));
       },
     );
   });

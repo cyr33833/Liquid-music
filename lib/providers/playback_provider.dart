@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rust_core/rust_core.dart';
 
 import '../core/audio/audio_engine.dart';
+import '../database/playback_state_store.dart';
 import '../models/track.dart';
 import 'library_provider.dart';
 import 'theme_provider.dart';
@@ -283,6 +284,10 @@ class PlaybackState {
   }
 }
 
+final playbackStateStoreProvider = Provider<PlaybackStateStore>((ref) {
+  return PlaybackStateStore();
+});
+
 final audioPlaybackEngineProvider = Provider<AudioPlaybackEngine>((ref) {
   final engine = HybridAudioPlaybackEngine();
   ref.onDispose(engine.dispose);
@@ -295,8 +300,10 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
   final List<int> _playHistory = <int>[];
   final math.Random _random = math.Random();
   bool _crossfadeAttenuated = false;
+  DateTime? _lastPersistedAt;
 
   AudioPlaybackEngine get _engine => ref.read(audioPlaybackEngineProvider);
+  PlaybackStateStore get _stateStore => ref.read(playbackStateStoreProvider);
 
   @override
   PlaybackState build() {
@@ -304,6 +311,11 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       _stopPollTimer();
       _stopSleepTimer();
     });
+    _engine.setRemoteControlHandlers(
+      onNext: () => unawaited(playNext()),
+      onPrevious: () => unawaited(playPrevious()),
+      onExternalSnapshot: _handleExternalSnapshot,
+    );
     final initialTracks = ref.read(libraryProvider).tracks;
     final firstTrack = initialTracks.firstOrNull;
     return PlaybackState(
@@ -314,6 +326,27 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       durationMs: firstTrack?.durationMs ?? 0,
       backendName: _engine.backendName,
     );
+  }
+
+  void _handleExternalSnapshot(PlaybackEngineSnapshot snap) {
+    final activePath = state.currentTrack?.filePath;
+    if (snap.currentPath != null &&
+        activePath != null &&
+        snap.currentPath != activePath) {
+      return;
+    }
+    state = state.copyWith(
+      isPlaying: snap.isPlaying,
+      positionMs: snap.positionMs,
+      durationMs: snap.durationMs > 0 ? snap.durationMs : state.durationMs,
+      backendName: snap.backendName,
+    );
+    if (snap.isPlaying) {
+      _startPollTimer();
+    } else {
+      _stopPollTimer();
+    }
+    persistCurrentStateNow();
   }
 
   void _startPollTimer() {
@@ -377,6 +410,84 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       durationMs: nextTrack.durationMs,
     );
     ref.read(appUiProvider.notifier).setCustomSeedColor(nextTrack.seedColor);
+  }
+
+  /// Restores the last active track, playback timestamp, and mode preferences
+  /// from [PlaybackStateStore] on cold start, falling back to queue sync if
+  /// no persisted match exists.
+  Future<void> restoreFromLibraryAndSavedState(List<TrackModel> tracks) async {
+    if (tracks.isEmpty) return;
+    final saved = await _stateStore.load();
+    if (saved == null) {
+      syncQueueFromLibrary(tracks);
+      return;
+    }
+
+    var matchIdx = -1;
+    if (saved.trackId != null && saved.trackId!.isNotEmpty) {
+      matchIdx = tracks.indexWhere((t) => t.id == saved.trackId);
+    }
+    if (matchIdx < 0 && saved.filePath != null && saved.filePath!.isNotEmpty) {
+      matchIdx = tracks.indexWhere((t) => t.filePath == saved.filePath);
+    }
+
+    RepeatMode restoredRepeat = state.repeatMode;
+    if (saved.repeatModeName != null) {
+      for (final mode in RepeatMode.values) {
+        if (mode.name == saved.repeatModeName) {
+          restoredRepeat = mode;
+          break;
+        }
+      }
+    }
+
+    if (matchIdx < 0) {
+      state = state.copyWith(
+        repeatMode: restoredRepeat,
+        isShuffle: saved.isShuffle,
+        speed: saved.speed,
+      );
+      syncQueueFromLibrary(tracks);
+      return;
+    }
+
+    final restoredTrack = tracks[matchIdx];
+    final clampedPos = restoredTrack.durationMs > 2000
+        ? saved.positionMs.clamp(0, restoredTrack.durationMs - 1000)
+        : 0;
+
+    state = state.copyWith(
+      queue: tracks,
+      currentIndex: matchIdx,
+      isPlaying: false,
+      positionMs: clampedPos,
+      durationMs: restoredTrack.durationMs,
+      repeatMode: restoredRepeat,
+      isShuffle: saved.isShuffle,
+      speed: saved.speed,
+    );
+    ref.read(appUiProvider.notifier).setCustomSeedColor(restoredTrack.seedColor);
+  }
+
+  void persistCurrentStateNow({bool sync = false}) {
+    final track = state.currentTrack;
+    if (track == null || track.filePath.startsWith('demo://')) {
+      return;
+    }
+    final resume = PlaybackResumeState(
+      trackId: track.id,
+      filePath: track.filePath,
+      positionMs: state.positionMs,
+      repeatModeName: state.repeatMode.name,
+      isShuffle: state.isShuffle,
+      speed: state.speed,
+    );
+    _lastPersistedAt = DateTime.now();
+    if (sync) {
+      _stateStore.saveSync(resume);
+    } else {
+      unawaited(_stateStore.save(resume));
+    }
   }
 
   /// Drag-and-drop queue reordering that keeps `currentIndex` tracking the
@@ -485,6 +596,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     TrackModel track, {
     List<TrackModel>? newQueue,
     bool enablePolling = true,
+    int initialPositionMs = 0,
   }) async {
     final queue = newQueue ?? state.queue;
     var index = queue.indexWhere((t) => t.id == track.id);
@@ -512,8 +624,14 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     ref.read(libraryProvider.notifier).notifyPlaybackRecorded(track.id);
 
     try {
-      final snap = await _engine.loadAndPlay(track);
+      var snap = await _engine.loadAndPlay(
+        track,
+        initialPositionMs: initialPositionMs,
+      );
       await _engine.setVolume(state.volume);
+      if ((state.speed - 1.0).abs() > 0.01) {
+        snap = await _engine.setSpeed(state.speed);
+      }
       state = state.copyWith(
         queue: effectiveQueue,
         currentIndex: index,
@@ -523,6 +641,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
         backendName: snap.backendName,
         clearError: true,
       );
+      persistCurrentStateNow();
       if (enablePolling) {
         _startPollTimer();
       }
@@ -545,6 +664,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
         positionMs: snap.positionMs,
         backendName: snap.backendName,
       );
+      persistCurrentStateNow();
     } else {
       final track = state.currentTrack;
       if (track == null) return;
@@ -552,7 +672,14 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       if (snap.isCompleted ||
           snap.currentPath == null ||
           snap.currentPath != track.filePath) {
-        await playTrack(track, enablePolling: enablePolling);
+        final resumeMs = !snap.isCompleted && state.positionMs > 0
+            ? state.positionMs
+            : 0;
+        await playTrack(
+          track,
+          enablePolling: enablePolling,
+          initialPositionMs: resumeMs,
+        );
         return;
       }
       final playSnap = await _engine.play();
@@ -561,6 +688,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
         positionMs: playSnap.positionMs,
         backendName: playSnap.backendName,
       );
+      persistCurrentStateNow();
       if (enablePolling) {
         _startPollTimer();
       }
@@ -608,6 +736,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       positionMs: snap.positionMs,
       backendName: snap.backendName,
     );
+    persistCurrentStateNow();
   }
 
   Future<void> setVolume(double volume) async {
@@ -618,6 +747,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
   Future<void> setSpeed(double speed) async {
     final snap = await _engine.setSpeed(speed);
     state = state.copyWith(speed: snap.speed);
+    persistCurrentStateNow();
   }
 
   void cycleRepeatMode() {
@@ -625,10 +755,12 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
         RepeatMode.values[(state.repeatMode.index + 1) %
             RepeatMode.values.length];
     state = state.copyWith(repeatMode: next);
+    persistCurrentStateNow();
   }
 
   void toggleShuffle() {
     state = state.copyWith(isShuffle: !state.isShuffle);
+    persistCurrentStateNow();
   }
 
   /// Refreshes a track inside the active playback queue after atomic FLAC
@@ -708,6 +840,11 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       durationMs: snap.durationMs > 0 ? snap.durationMs : state.durationMs,
       backendName: snap.backendName,
     );
+    final now = DateTime.now();
+    if (_lastPersistedAt == null ||
+        now.difference(_lastPersistedAt!) >= const Duration(seconds: 3)) {
+      persistCurrentStateNow();
+    }
   }
 }
 

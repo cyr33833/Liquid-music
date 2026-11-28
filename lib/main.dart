@@ -60,17 +60,34 @@ class LiquidPlayerApp extends ConsumerStatefulWidget {
   ConsumerState<LiquidPlayerApp> createState() => _LiquidPlayerAppState();
 }
 
-class _LiquidPlayerAppState extends ConsumerState<LiquidPlayerApp> {
+class _LiquidPlayerAppState extends ConsumerState<LiquidPlayerApp>
+    with WidgetsBindingObserver {
   bool? _lastSyncedDark;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final isFlutterTest = Platform.environment.containsKey('FLUTTER_TEST');
     if (!isFlutterTest) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         unawaited(_bootstrapAppLibrary());
       });
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      ref.read(playbackProvider.notifier).persistCurrentStateNow(sync: true);
     }
   }
 
@@ -88,9 +105,7 @@ class _LiquidPlayerAppState extends ConsumerState<LiquidPlayerApp> {
     if (!mounted || tracks.isEmpty) return;
 
     final playbackNotifier = ref.read(playbackProvider.notifier);
-    playbackNotifier.syncQueueFromLibrary(tracks);
-    final active = ref.read(playbackProvider).currentTrack ?? tracks.first;
-    ref.read(appUiProvider.notifier).setCustomSeedColor(active.seedColor);
+    await playbackNotifier.restoreFromLibraryAndSavedState(tracks);
   }
 
   void _syncNativeWindowTheme(ThemeMode mode, Brightness platformBrightness) {

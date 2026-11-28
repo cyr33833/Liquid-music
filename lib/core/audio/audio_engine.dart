@@ -43,7 +43,10 @@ class PlaybackEngineSnapshot {
 abstract class AudioPlaybackEngine {
   String get backendName;
 
-  Future<PlaybackEngineSnapshot> loadAndPlay(TrackModel track);
+  Future<PlaybackEngineSnapshot> loadAndPlay(
+    TrackModel track, {
+    int initialPositionMs = 0,
+  });
 
   Future<PlaybackEngineSnapshot> play();
 
@@ -58,6 +61,12 @@ abstract class AudioPlaybackEngine {
   Future<PlaybackEngineSnapshot> setSpeed(double speed);
 
   Future<PlaybackEngineSnapshot> getSnapshot();
+
+  void setRemoteControlHandlers({
+    VoidCallback? onNext,
+    VoidCallback? onPrevious,
+    ValueChanged<PlaybackEngineSnapshot>? onExternalSnapshot,
+  }) {}
 
   Future<void> dispose();
 }
@@ -82,11 +91,17 @@ class RustSymphoniaAudioEngine implements AudioPlaybackEngine {
   }
 
   @override
-  Future<PlaybackEngineSnapshot> loadAndPlay(TrackModel track) async {
+  Future<PlaybackEngineSnapshot> loadAndPlay(
+    TrackModel track, {
+    int initialPositionMs = 0,
+  }) async {
     final snap = nativePlayerLoadAndPlay(
       filePath: track.filePath,
       durationMsHint: BigInt.from(track.durationMs),
     );
+    if (initialPositionMs > 0) {
+      return seek(initialPositionMs);
+    }
     return _fromNative(snap);
   }
 
@@ -119,6 +134,13 @@ class RustSymphoniaAudioEngine implements AudioPlaybackEngine {
       _fromNative(nativePlayerGetSnapshot());
 
   @override
+  void setRemoteControlHandlers({
+    VoidCallback? onNext,
+    VoidCallback? onPrevious,
+    ValueChanged<PlaybackEngineSnapshot>? onExternalSnapshot,
+  }) {}
+
+  @override
   Future<void> dispose() async {
     if (isRustCoreInitialized) {
       nativePlayerStop();
@@ -128,12 +150,48 @@ class RustSymphoniaAudioEngine implements AudioPlaybackEngine {
 
 /// Android native Media3 ExoPlayer + MediaSession engine.
 class AndroidMedia3AudioEngine implements AudioPlaybackEngine {
+  AndroidMedia3AudioEngine() {
+    _channel.setMethodCallHandler(_handleNativeCallback);
+  }
+
   static const MethodChannel _channel = MethodChannel(
     'com.liquidplayer.liquid_player/audio_engine',
   );
 
+  VoidCallback? _onNext;
+  VoidCallback? _onPrevious;
+  ValueChanged<PlaybackEngineSnapshot>? _onExternalSnapshot;
+
   @override
   String get backendName => 'AndroidX Media3 ExoPlayer';
+
+  Future<dynamic> _handleNativeCallback(MethodCall call) async {
+    switch (call.method) {
+      case 'onRemoteAction':
+        final args = call.arguments as Map<Object?, Object?>?;
+        final action = args?['action'] as String?;
+        if (action == 'next') {
+          _onNext?.call();
+        } else if (action == 'previous') {
+          _onPrevious?.call();
+        }
+      case 'onPlaybackStateChanged':
+        final args = call.arguments as Map<Object?, Object?>?;
+        _onExternalSnapshot?.call(_fromMap(args));
+    }
+    return null;
+  }
+
+  @override
+  void setRemoteControlHandlers({
+    VoidCallback? onNext,
+    VoidCallback? onPrevious,
+    ValueChanged<PlaybackEngineSnapshot>? onExternalSnapshot,
+  }) {
+    _onNext = onNext;
+    _onPrevious = onPrevious;
+    _onExternalSnapshot = onExternalSnapshot;
+  }
 
   PlaybackEngineSnapshot _fromMap(Map<Object?, Object?>? map) {
     if (map == null) {
@@ -155,7 +213,10 @@ class AndroidMedia3AudioEngine implements AudioPlaybackEngine {
   }
 
   @override
-  Future<PlaybackEngineSnapshot> loadAndPlay(TrackModel track) async {
+  Future<PlaybackEngineSnapshot> loadAndPlay(
+    TrackModel track, {
+    int initialPositionMs = 0,
+  }) async {
     final res = await _channel.invokeMapMethod<Object?, Object?>(
       'loadAndPlay',
       {
@@ -163,6 +224,7 @@ class AndroidMedia3AudioEngine implements AudioPlaybackEngine {
         'title': track.title,
         'artist': track.artist,
         'album': track.album,
+        'initialPositionMs': initialPositionMs < 0 ? 0 : initialPositionMs,
         if (track.artworkCachePath != null)
           'artworkPath': track.artworkCachePath,
       },
@@ -223,7 +285,7 @@ class AndroidMedia3AudioEngine implements AudioPlaybackEngine {
 
   @override
   Future<void> dispose() async {
-    await stop();
+    _channel.setMethodCallHandler(null);
   }
 }
 
@@ -278,10 +340,14 @@ class SimulatedAudioEngine implements AudioPlaybackEngine {
   }
 
   @override
-  Future<PlaybackEngineSnapshot> loadAndPlay(TrackModel track) async {
+  Future<PlaybackEngineSnapshot> loadAndPlay(
+    TrackModel track, {
+    int initialPositionMs = 0,
+  }) async {
     _currentPath = track.filePath;
     _durationMs = track.durationMs > 0 ? track.durationMs : 240000;
-    _anchorPositionMs = 0;
+    _anchorPositionMs =
+        _durationMs > 0 ? initialPositionMs.clamp(0, _durationMs) : 0;
     _anchorTime = DateTime.now();
     _isPlaying = true;
     _isCompleted = false;
@@ -351,6 +417,13 @@ class SimulatedAudioEngine implements AudioPlaybackEngine {
   Future<PlaybackEngineSnapshot> getSnapshot() async => _snapshot();
 
   @override
+  void setRemoteControlHandlers({
+    VoidCallback? onNext,
+    VoidCallback? onPrevious,
+    ValueChanged<PlaybackEngineSnapshot>? onExternalSnapshot,
+  }) {}
+
+  @override
   Future<void> dispose() async {
     await stop();
   }
@@ -386,7 +459,23 @@ class HybridAudioPlaybackEngine implements AudioPlaybackEngine {
   String get backendName => _active.backendName;
 
   @override
-  Future<PlaybackEngineSnapshot> loadAndPlay(TrackModel track) async {
+  void setRemoteControlHandlers({
+    VoidCallback? onNext,
+    VoidCallback? onPrevious,
+    ValueChanged<PlaybackEngineSnapshot>? onExternalSnapshot,
+  }) {
+    _primary.setRemoteControlHandlers(
+      onNext: onNext,
+      onPrevious: onPrevious,
+      onExternalSnapshot: onExternalSnapshot,
+    );
+  }
+
+  @override
+  Future<PlaybackEngineSnapshot> loadAndPlay(
+    TrackModel track, {
+    int initialPositionMs = 0,
+  }) async {
     final existsOnDisk =
         track.filePath.isNotEmpty &&
         !track.filePath.startsWith('demo://') &&
@@ -395,10 +484,16 @@ class HybridAudioPlaybackEngine implements AudioPlaybackEngine {
         ((!kIsWeb && Platform.isAndroid) || isRustCoreInitialized)) {
       _usingFallback = false;
       await _fallback.stop();
-      return _primary.loadAndPlay(track);
+      return _primary.loadAndPlay(
+        track,
+        initialPositionMs: initialPositionMs,
+      );
     }
     _usingFallback = true;
-    return _fallback.loadAndPlay(track);
+    return _fallback.loadAndPlay(
+      track,
+      initialPositionMs: initialPositionMs,
+    );
   }
 
   @override
