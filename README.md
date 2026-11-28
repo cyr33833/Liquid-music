@@ -1,6 +1,7 @@
 # Liquid Player · 本地无损音乐播放器
 
 [![Version](https://img.shields.io/badge/Version-v0.3.1%20(Build%204)-0A84FF?style=flat-square)](https://github.com/cyr33833/Liquid-music/releases/tag/v0.3.1)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue?style=flat-square)](LICENSE)
 [![Flutter](https://img.shields.io/badge/Flutter-3.47%2B-02569B?style=flat-square)](https://flutter.dev)
 [![Rust](https://img.shields.io/badge/Rust-lofty%20%2B%20rodio%20%2B%20symphonia-DEA584?style=flat-square)](https://www.rust-lang.org)
 [![Android](https://img.shields.io/badge/Android-Media3%20ExoPlayer%20%2B%20MediaSessionService-3DDC84?style=flat-square)](https://developer.android.com/media/media3)
@@ -213,3 +214,10 @@ flutter build apk --release
 - [BUILD_GUIDE.md](docs/BUILD_GUIDE.md)：环境要求、编译运行与已知限制说明
 
 界面布局、交互动效与歌词呈现分别参考汲取了 **FlClash**、**PixelPlayerOSS** 与 **BitChord** 的优秀开源实践。
+
+---
+
+## 开源协议
+
+- 本项目源码采用 **[GNU General Public License v3.0 (GPL-3.0)](LICENSE)** 协议开源：你可以自由使用、研究、修改并分发本软件及其衍生作品，但任何公开发布的修改版或衍生软件也必须以相同的 **GPL-3.0** 协议开放源码，防止闭源换壳商用。
+- 内嵌字体 [GoogleSansFlex.ttf](assets/fonts/GoogleSansFlex.ttf)（Copyright Google LLC）遵循 **SIL Open Font License 1.1 (OFL-1.1)**。
