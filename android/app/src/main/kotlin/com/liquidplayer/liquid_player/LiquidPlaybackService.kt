@@ -36,6 +36,9 @@ object LiquidAudioHost {
     var currentSpeed: Float = 1.0f
         private set
 
+    private var isLoadingMediaItem: Boolean = false
+    private var hasNotifiedEndedForCurrentLoad: Boolean = false
+
     var onRemoteAction: ((String) -> Unit)? = null
     var onSnapshotChanged: ((Map<String, Any?>) -> Unit)? = null
 
@@ -52,12 +55,24 @@ object LiquidAudioHost {
             .build()
 
         player.addListener(object : Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
+            private fun emitSnapshotIfAllowed() {
+                if (isLoadingMediaItem) return
+                val ended = player.playbackState == Player.STATE_ENDED
+                if (ended) {
+                    if (hasNotifiedEndedForCurrentLoad) return
+                    hasNotifiedEndedForCurrentLoad = true
+                } else if (player.playbackState == Player.STATE_READY && player.isPlaying) {
+                    hasNotifiedEndedForCurrentLoad = false
+                }
                 onSnapshotChanged?.invoke(buildSnapshot(player))
             }
 
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                emitSnapshotIfAllowed()
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
-                onSnapshotChanged?.invoke(buildSnapshot(player))
+                emitSnapshotIfAllowed()
             }
 
             override fun onPositionDiscontinuity(
@@ -65,7 +80,8 @@ object LiquidAudioHost {
                 newPosition: Player.PositionInfo,
                 reason: Int,
             ) {
-                if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK && !isLoadingMediaItem) {
+                    hasNotifiedEndedForCurrentLoad = false
                     onSnapshotChanged?.invoke(buildSnapshot(player))
                 }
             }
@@ -178,14 +194,20 @@ object LiquidAudioHost {
             .setMediaMetadata(metadataBuilder.build())
             .build()
 
-        val safeStartMs = initialPositionMs.coerceAtLeast(0L)
-        if (safeStartMs > 0L) {
-            player.setMediaItem(item, safeStartMs)
-        } else {
-            player.setMediaItem(item)
+        isLoadingMediaItem = true
+        hasNotifiedEndedForCurrentLoad = false
+        try {
+            val safeStartMs = initialPositionMs.coerceAtLeast(0L)
+            if (safeStartMs > 0L) {
+                player.setMediaItem(item, safeStartMs)
+            } else {
+                player.setMediaItem(item)
+            }
+            player.prepare()
+            player.play()
+        } finally {
+            isLoadingMediaItem = false
         }
-        player.prepare()
-        player.play()
         startServiceSafely(appCtx)
         return buildSnapshot(player)
     }
@@ -194,6 +216,7 @@ object LiquidAudioHost {
         val appCtx = context.applicationContext
         val player = ensurePlayer(appCtx)
         if (player.playbackState == Player.STATE_ENDED) {
+            hasNotifiedEndedForCurrentLoad = false
             player.seekTo(0)
         }
         player.play()
@@ -211,6 +234,7 @@ object LiquidAudioHost {
 
     fun stop(context: Context): Map<String, Any?> {
         val player = ensurePlayer(context)
+        hasNotifiedEndedForCurrentLoad = false
         player.stop()
         player.seekTo(0)
         return buildSnapshot(player)
@@ -218,6 +242,7 @@ object LiquidAudioHost {
 
     fun seek(context: Context, positionMs: Long): Map<String, Any?> {
         val player = ensurePlayer(context)
+        hasNotifiedEndedForCurrentLoad = false
         player.seekTo(positionMs.coerceAtLeast(0L))
         return buildSnapshot(player)
     }
@@ -321,6 +346,8 @@ object LiquidAudioHost {
     }
 
     fun release() {
+        isLoadingMediaItem = false
+        hasNotifiedEndedForCurrentLoad = false
         onRemoteAction = null
         onSnapshotChanged = null
         mediaSession?.release()

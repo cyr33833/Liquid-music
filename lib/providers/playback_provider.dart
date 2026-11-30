@@ -300,6 +300,8 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
   final List<int> _playHistory = <int>[];
   final math.Random _random = math.Random();
   bool _crossfadeAttenuated = false;
+  bool _isHandlingCompletion = false;
+  int _playbackGeneration = 0;
   DateTime? _lastPersistedAt;
   late PlaybackStateStore _cachedStore;
   PlaybackResumeState? _latestResumeSnapshot;
@@ -342,6 +344,10 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
         snap.currentPath != activePath) {
       return;
     }
+    if (snap.isCompleted) {
+      unawaited(_handleTrackCompleted(snap));
+      return;
+    }
     state = state.copyWith(
       isPlaying: snap.isPlaying,
       positionMs: snap.positionMs,
@@ -354,6 +360,66 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       _stopPollTimer();
     }
     persistCurrentStateNow();
+  }
+
+  Future<void> _handleTrackCompleted(PlaybackEngineSnapshot snap) async {
+    if (_isHandlingCompletion) return;
+    final activePath = state.currentTrack?.filePath;
+    if (snap.currentPath != null &&
+        activePath != null &&
+        snap.currentPath != activePath) {
+      return;
+    }
+
+    _isHandlingCompletion = true;
+    final gen = _playbackGeneration;
+    try {
+      if (_crossfadeAttenuated) {
+        _crossfadeAttenuated = false;
+        await _engine.setVolume(state.volume);
+        if (gen != _playbackGeneration) return;
+      }
+
+      if (state.sleepStopAfterCurrentTrack) {
+        _stopPollTimer();
+        await _engine.pause();
+        state = state.copyWith(
+          isPlaying: false,
+          positionMs: snap.positionMs,
+          durationMs: snap.durationMs > 0 ? snap.durationMs : state.durationMs,
+          backendName: snap.backendName,
+          sleepStopAfterCurrentTrack: false,
+        );
+        persistCurrentStateNow();
+        return;
+      }
+
+      if (state.repeatMode == RepeatMode.one && state.currentTrack != null) {
+        await playTrack(state.currentTrack!);
+        return;
+      }
+
+      final hasMoreInOrder = state.currentIndex + 1 < state.queue.length;
+      final canShuffleAdvance = state.isShuffle && state.queue.length > 1;
+      if (state.queue.isNotEmpty &&
+          (state.repeatMode == RepeatMode.all ||
+              hasMoreInOrder ||
+              canShuffleAdvance)) {
+        await playNext();
+        return;
+      }
+
+      _stopPollTimer();
+      state = state.copyWith(
+        isPlaying: false,
+        positionMs: snap.positionMs,
+        durationMs: snap.durationMs > 0 ? snap.durationMs : state.durationMs,
+        backendName: snap.backendName,
+      );
+      persistCurrentStateNow();
+    } finally {
+      _isHandlingCompletion = false;
+    }
   }
 
   void _startPollTimer() {
@@ -606,6 +672,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     bool enablePolling = true,
     int initialPositionMs = 0,
   }) async {
+    _playbackGeneration++;
     final queue = newQueue ?? state.queue;
     var index = queue.indexWhere((t) => t.id == track.id);
     final effectiveQueue = index >= 0 ? queue : <TrackModel>[track, ...queue];
@@ -665,6 +732,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
 
   Future<void> togglePlayPause({bool enablePolling = true}) async {
     if (state.isPlaying) {
+      _playbackGeneration++;
       _stopPollTimer();
       final snap = await _engine.pause();
       state = state.copyWith(
@@ -674,6 +742,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       );
       persistCurrentStateNow();
     } else {
+      _playbackGeneration++;
       final track = state.currentTrack;
       if (track == null) return;
       final snap = await _engine.getSnapshot();
@@ -739,6 +808,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
   }
 
   Future<void> seekTo(int positionMs) async {
+    _playbackGeneration++;
     final snap = await _engine.seek(positionMs);
     state = state.copyWith(
       positionMs: snap.positionMs,
@@ -802,31 +872,15 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
   }
 
   Future<void> refreshSnapshot() async {
+    if (_isHandlingCompletion) return;
+    final gen = _playbackGeneration;
     final snap = await _engine.getSnapshot();
+    if (gen != _playbackGeneration || _isHandlingCompletion) {
+      return;
+    }
     if (snap.isCompleted) {
-      if (_crossfadeAttenuated) {
-        _crossfadeAttenuated = false;
-        await _engine.setVolume(state.volume);
-      }
-      if (state.sleepStopAfterCurrentTrack) {
-        _stopPollTimer();
-        await _engine.pause();
-        state = state.copyWith(
-          isPlaying: false,
-          sleepStopAfterCurrentTrack: false,
-        );
-        return;
-      }
-      if (state.repeatMode == RepeatMode.one && state.currentTrack != null) {
-        await playTrack(state.currentTrack!);
-        return;
-      }
-      if (state.repeatMode == RepeatMode.all ||
-          state.currentIndex + 1 < state.queue.length) {
-        await playNext();
-        return;
-      }
-      _stopPollTimer();
+      await _handleTrackCompleted(snap);
+      return;
     } else if (snap.isPlaying &&
         !state.gaplessEnabled &&
         state.crossfadeSeconds > 0 &&

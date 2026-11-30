@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart' hide RepeatMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_player/core/app_version.dart';
+import 'package:liquid_player/core/audio/audio_engine.dart';
 import 'package:liquid_player/database/library_database.dart';
 import 'package:liquid_player/database/playback_state_store.dart';
 import 'package:liquid_player/main.dart';
@@ -485,6 +486,136 @@ void main() {
         expect(resumed.positionMs, greaterThanOrEqualTo(74500));
       },
     );
+
+    test(
+      'Auto-advance handles external completion, duplicate callbacks, repeat modes, shuffle, sleep-stop, and slow load re-entrancy',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp('liquid_autoadv_');
+        addTearDown(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 40));
+          if (tempDir.existsSync()) {
+            try {
+              await tempDir.delete(recursive: true);
+            } catch (_) {}
+          }
+        });
+
+        final tracks = <TrackModel>[
+          for (var i = 0; i < 3; i++)
+            _sampleTrack(i, p.join(tempDir.path, 'auto_$i.flac')),
+        ];
+        final fakeEngine = _FakeAutoAdvanceEngine();
+        final store = PlaybackStateStore(storageDirPath: tempDir.path);
+
+        final container = ProviderContainer(
+          overrides: [
+            audioPlaybackEngineProvider.overrideWithValue(fakeEngine),
+            playbackStateStoreProvider.overrideWithValue(store),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final notifier = container.read(playbackProvider.notifier);
+
+        // 1. RepeatMode.all (default): external completion advances 0 -> 1,
+        // and immediate duplicate completion callback must NOT skip to 2.
+        await notifier.playTrack(
+          tracks[0],
+          newQueue: tracks,
+          enablePolling: false,
+        );
+        expect(container.read(playbackProvider).currentIndex, 0);
+
+        final completedPath0 = tracks[0].filePath;
+        fakeEngine.markCompleted();
+        fakeEngine.emitExternalSnapshot(
+          PlaybackEngineSnapshot(
+            currentPath: completedPath0,
+            isPlaying: false,
+            isCompleted: true,
+            positionMs: tracks[0].durationMs,
+            durationMs: tracks[0].durationMs,
+            backendName: fakeEngine.backendName,
+          ),
+        );
+        // Duplicate callback before next track finishes loading (or right after).
+        fakeEngine.emitExternalSnapshot(
+          PlaybackEngineSnapshot(
+            currentPath: completedPath0,
+            isPlaying: false,
+            isCompleted: true,
+            positionMs: tracks[0].durationMs,
+            durationMs: tracks[0].durationMs,
+            backendName: fakeEngine.backendName,
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        expect(container.read(playbackProvider).currentIndex, 1);
+        expect(container.read(playbackProvider).isPlaying, isTrue);
+
+        // 2. RepeatMode.all wraps from last track (2) back to index 0.
+        await notifier.playTrack(tracks[2], enablePolling: false);
+        expect(container.read(playbackProvider).currentIndex, 2);
+        fakeEngine.markCompleted();
+        await notifier.refreshSnapshot();
+        expect(container.read(playbackProvider).currentIndex, 0);
+        expect(container.read(playbackProvider).isPlaying, isTrue);
+
+        // 3. RepeatMode.one replays the current track from position 0.
+        notifier.cycleRepeatMode(); // all -> one
+        expect(container.read(playbackProvider).repeatMode, RepeatMode.one);
+        await notifier.seekTo(12345);
+        fakeEngine.markCompleted();
+        await notifier.refreshSnapshot();
+        expect(container.read(playbackProvider).currentIndex, 0);
+        expect(container.read(playbackProvider).positionMs, 0);
+        expect(container.read(playbackProvider).isPlaying, isTrue);
+
+        // 4. RepeatMode.off at last track stops cleanly when shuffle is off.
+        notifier.cycleRepeatMode(); // one -> off
+        expect(container.read(playbackProvider).repeatMode, RepeatMode.off);
+        await notifier.playTrack(tracks[2], enablePolling: false);
+        fakeEngine.markCompleted();
+        await notifier.refreshSnapshot();
+        expect(container.read(playbackProvider).currentIndex, 2);
+        expect(container.read(playbackProvider).isPlaying, isFalse);
+
+        // 5. RepeatMode.off with shuffle enabled advances even from the last index.
+        notifier.toggleShuffle();
+        expect(container.read(playbackProvider).isShuffle, isTrue);
+        await notifier.playTrack(tracks[2], enablePolling: false);
+        fakeEngine.markCompleted();
+        await notifier.refreshSnapshot();
+        expect(container.read(playbackProvider).currentIndex, isNot(2));
+        expect(container.read(playbackProvider).isPlaying, isTrue);
+        notifier.toggleShuffle();
+
+        // 6. sleepStopAfterCurrentTrack stops playback and clears flag on completion.
+        notifier.cycleRepeatMode(); // off -> all
+        expect(container.read(playbackProvider).repeatMode, RepeatMode.all);
+        await notifier.playTrack(tracks[0], enablePolling: false);
+        notifier.setSleepTimerMinutes(null, stopAfterCurrent: true);
+        expect(container.read(playbackProvider).sleepStopAfterCurrentTrack, isTrue);
+        fakeEngine.markCompleted();
+        await notifier.refreshSnapshot();
+        expect(container.read(playbackProvider).currentIndex, 0);
+        expect(container.read(playbackProvider).isPlaying, isFalse);
+        expect(container.read(playbackProvider).sleepStopAfterCurrentTrack, isFalse);
+
+        // 7. Concurrent refreshSnapshot() calls during slow loadAndPlay advance once.
+        fakeEngine.loadDelay = const Duration(milliseconds: 50);
+        await notifier.playTrack(tracks[0], enablePolling: false);
+        expect(container.read(playbackProvider).currentIndex, 0);
+        fakeEngine.markCompleted();
+        await Future.wait<void>([
+          notifier.refreshSnapshot(),
+          notifier.refreshSnapshot(),
+          notifier.refreshSnapshot(),
+        ]);
+        expect(container.read(playbackProvider).currentIndex, 1);
+        expect(container.read(playbackProvider).isPlaying, isTrue);
+      },
+    );
   });
 }
 
@@ -535,4 +666,118 @@ class _ContainerRefAdapter implements WidgetRef {
 
   @override
   T watch<T>(ProviderListenable<T> provider) => container.read(provider);
+}
+
+class _FakeAutoAdvanceEngine implements AudioPlaybackEngine {
+  Duration loadDelay = Duration.zero;
+  String? _currentPath;
+  bool _isPlaying = false;
+  bool _isCompleted = false;
+  int _positionMs = 0;
+  int _durationMs = 210000;
+  double _volume = 1.0;
+  double _speed = 1.0;
+  ValueChanged<PlaybackEngineSnapshot>? _onExternalSnapshot;
+
+  @override
+  String get backendName => 'Fake AutoAdvance Engine';
+
+  PlaybackEngineSnapshot _snap() {
+    return PlaybackEngineSnapshot(
+      currentPath: _currentPath,
+      isPlaying: _isPlaying,
+      isCompleted: _isCompleted,
+      positionMs: _positionMs,
+      durationMs: _durationMs,
+      volume: _volume,
+      speed: _speed,
+      backendName: backendName,
+    );
+  }
+
+  void markCompleted() {
+    _isPlaying = false;
+    _isCompleted = true;
+    _positionMs = _durationMs;
+  }
+
+  void emitExternalSnapshot(PlaybackEngineSnapshot snap) {
+    _onExternalSnapshot?.call(snap);
+  }
+
+  @override
+  void setRemoteControlHandlers({
+    VoidCallback? onNext,
+    VoidCallback? onPrevious,
+    ValueChanged<PlaybackEngineSnapshot>? onExternalSnapshot,
+  }) {
+    _onExternalSnapshot = onExternalSnapshot;
+  }
+
+  @override
+  Future<PlaybackEngineSnapshot> loadAndPlay(
+    TrackModel track, {
+    int initialPositionMs = 0,
+  }) async {
+    if (loadDelay > Duration.zero) {
+      await Future<void>.delayed(loadDelay);
+    }
+    _currentPath = track.filePath;
+    _durationMs = track.durationMs > 0 ? track.durationMs : 210000;
+    _positionMs = initialPositionMs.clamp(0, _durationMs);
+    _isPlaying = true;
+    _isCompleted = false;
+    return _snap();
+  }
+
+  @override
+  Future<PlaybackEngineSnapshot> play() async {
+    if (_isCompleted) {
+      _positionMs = 0;
+      _isCompleted = false;
+    }
+    _isPlaying = true;
+    return _snap();
+  }
+
+  @override
+  Future<PlaybackEngineSnapshot> pause() async {
+    _isPlaying = false;
+    return _snap();
+  }
+
+  @override
+  Future<PlaybackEngineSnapshot> stop() async {
+    _isPlaying = false;
+    _isCompleted = false;
+    _positionMs = 0;
+    return _snap();
+  }
+
+  @override
+  Future<PlaybackEngineSnapshot> seek(int positionMs) async {
+    _positionMs = positionMs.clamp(0, _durationMs);
+    _isCompleted = false;
+    return _snap();
+  }
+
+  @override
+  Future<PlaybackEngineSnapshot> setVolume(double volume) async {
+    _volume = volume;
+    return _snap();
+  }
+
+  @override
+  Future<PlaybackEngineSnapshot> setSpeed(double speed) async {
+    _speed = speed;
+    return _snap();
+  }
+
+  @override
+  Future<PlaybackEngineSnapshot> getSnapshot() async => _snap();
+
+  @override
+  Future<void> dispose() async {
+    _onExternalSnapshot = null;
+  }
 }
