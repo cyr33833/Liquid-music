@@ -13,6 +13,7 @@ import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -25,6 +26,14 @@ import java.io.File
 
 @OptIn(UnstableApi::class)
 object LiquidAudioHost {
+    private data class LoadedTrackMeta(
+        val filePath: String,
+        val title: String?,
+        val artist: String?,
+        val album: String?,
+        val artworkPath: String?,
+    )
+
     private var exoPlayer: ExoPlayer? = null
     private var forwardingPlayer: ForwardingPlayer? = null
     private var mediaSession: MediaSession? = null
@@ -36,6 +45,9 @@ object LiquidAudioHost {
     var currentSpeed: Float = 1.0f
         private set
 
+    private var lastLoadedTrack: LoadedTrackMeta? = null
+    private var lastKnownPositionMs: Long = 0L
+    private var lastPlaybackError: String? = null
     private var isLoadingMediaItem: Boolean = false
     private var hasNotifiedEndedForCurrentLoad: Boolean = false
 
@@ -52,17 +64,27 @@ object LiquidAudioHost {
         val player = ExoPlayer.Builder(appCtx)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
 
         player.addListener(object : Player.Listener {
+            private fun updateTrackedPosition() {
+                val pos = player.currentPosition
+                if (pos > 0L) {
+                    lastKnownPositionMs = pos
+                }
+            }
+
             private fun emitSnapshotIfAllowed() {
                 if (isLoadingMediaItem) return
+                updateTrackedPosition()
                 val ended = player.playbackState == Player.STATE_ENDED
                 if (ended) {
                     if (hasNotifiedEndedForCurrentLoad) return
                     hasNotifiedEndedForCurrentLoad = true
                 } else if (player.playbackState == Player.STATE_READY && player.isPlaying) {
                     hasNotifiedEndedForCurrentLoad = false
+                    lastPlaybackError = null
                 }
                 onSnapshotChanged?.invoke(buildSnapshot(player))
             }
@@ -75,6 +97,14 @@ object LiquidAudioHost {
                 emitSnapshotIfAllowed()
             }
 
+            override fun onPlayerError(error: PlaybackException) {
+                if (isLoadingMediaItem) return
+                updateTrackedPosition()
+                lastPlaybackError =
+                    "${error.errorCodeName}: ${error.localizedMessage ?: "Playback failed"}"
+                onSnapshotChanged?.invoke(buildSnapshot(player))
+            }
+
             override fun onPositionDiscontinuity(
                 oldPosition: Player.PositionInfo,
                 newPosition: Player.PositionInfo,
@@ -82,6 +112,7 @@ object LiquidAudioHost {
             ) {
                 if (reason == Player.DISCONTINUITY_REASON_SEEK && !isLoadingMediaItem) {
                     hasNotifiedEndedForCurrentLoad = false
+                    updateTrackedPosition()
                     onSnapshotChanged?.invoke(buildSnapshot(player))
                 }
             }
@@ -109,6 +140,10 @@ object LiquidAudioHost {
                     Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> true
                     else -> super.isCommandAvailable(command)
                 }
+            }
+
+            override fun play() {
+                LiquidAudioHost.play(appCtx)
             }
 
             override fun hasNextMediaItem(): Boolean = true
@@ -167,6 +202,13 @@ object LiquidAudioHost {
         val appCtx = context.applicationContext
         val player = ensurePlayer(appCtx)
         currentPath = filePath
+        lastLoadedTrack = LoadedTrackMeta(
+            filePath = filePath,
+            title = title,
+            artist = artist,
+            album = album,
+            artworkPath = artworkPath,
+        )
 
         val uri = if (filePath.startsWith("content://") || filePath.startsWith("http")) {
             Uri.parse(filePath)
@@ -196,12 +238,18 @@ object LiquidAudioHost {
 
         isLoadingMediaItem = true
         hasNotifiedEndedForCurrentLoad = false
+        lastPlaybackError = null
+        val safeStartMs = initialPositionMs.coerceAtLeast(0L)
+        lastKnownPositionMs = safeStartMs
         try {
-            val safeStartMs = initialPositionMs.coerceAtLeast(0L)
             if (safeStartMs > 0L) {
                 player.setMediaItem(item, safeStartMs)
             } else {
                 player.setMediaItem(item)
+            }
+            player.volume = currentVolume.coerceAtMost(1.0f)
+            if (currentSpeed != 1.0f) {
+                player.playbackParameters = PlaybackParameters(currentSpeed)
             }
             player.prepare()
             player.play()
@@ -215,10 +263,40 @@ object LiquidAudioHost {
     fun play(context: Context): Map<String, Any?> {
         val appCtx = context.applicationContext
         val player = ensurePlayer(appCtx)
-        if (player.playbackState == Player.STATE_ENDED) {
+        val hasError = player.playerError != null
+        val state = player.playbackState
+        val noMedia = player.mediaItemCount == 0
+
+        if (hasError || state == Player.STATE_IDLE || noMedia) {
+            val savedMeta = lastLoadedTrack
+            val resumeMs = player.currentPosition.takeIf { it > 0L } ?: lastKnownPositionMs
+            if (savedMeta != null) {
+                return loadAndPlay(
+                    appCtx,
+                    filePath = savedMeta.filePath,
+                    title = savedMeta.title,
+                    artist = savedMeta.artist,
+                    album = savedMeta.album,
+                    artworkPath = savedMeta.artworkPath,
+                    initialPositionMs = resumeMs,
+                )
+            }
+            if (!noMedia && !hasError) {
+                lastPlaybackError = null
+                if (resumeMs > 0L) {
+                    player.seekTo(resumeMs)
+                }
+                player.prepare()
+            }
+        } else if (state == Player.STATE_ENDED) {
             hasNotifiedEndedForCurrentLoad = false
-            player.seekTo(0)
+            lastPlaybackError = null
+            lastKnownPositionMs = 0L
+            player.seekTo(0L)
+        } else {
+            lastPlaybackError = null
         }
+
         player.play()
         if (currentPath != null) {
             startServiceSafely(appCtx)
@@ -228,6 +306,10 @@ object LiquidAudioHost {
 
     fun pause(context: Context): Map<String, Any?> {
         val player = ensurePlayer(context)
+        val pos = player.currentPosition
+        if (pos > 0L) {
+            lastKnownPositionMs = pos
+        }
         player.pause()
         return buildSnapshot(player)
     }
@@ -235,6 +317,8 @@ object LiquidAudioHost {
     fun stop(context: Context): Map<String, Any?> {
         val player = ensurePlayer(context)
         hasNotifiedEndedForCurrentLoad = false
+        lastPlaybackError = null
+        lastKnownPositionMs = 0L
         player.stop()
         player.seekTo(0)
         return buildSnapshot(player)
@@ -242,8 +326,11 @@ object LiquidAudioHost {
 
     fun seek(context: Context, positionMs: Long): Map<String, Any?> {
         val player = ensurePlayer(context)
+        val safePos = positionMs.coerceAtLeast(0L)
         hasNotifiedEndedForCurrentLoad = false
-        player.seekTo(positionMs.coerceAtLeast(0L))
+        lastPlaybackError = null
+        lastKnownPositionMs = safePos
+        player.seekTo(safePos)
         return buildSnapshot(player)
     }
 
@@ -265,6 +352,10 @@ object LiquidAudioHost {
 
     fun getSnapshot(context: Context): Map<String, Any?> {
         val player = ensurePlayer(context)
+        val pos = player.currentPosition
+        if (pos > 0L) {
+            lastKnownPositionMs = pos
+        }
         return buildSnapshot(player)
     }
 
@@ -327,29 +418,41 @@ object LiquidAudioHost {
 
     fun buildSnapshot(player: ExoPlayer): Map<String, Any?> {
         val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
-        val position = player.currentPosition.coerceAtLeast(0L)
+        val currentPos = player.currentPosition.coerceAtLeast(0L)
+        val position = if (currentPos > 0L) currentPos else lastKnownPositionMs
         val completed = player.playbackState == Player.STATE_ENDED
+        val prepared = player.playbackState != Player.STATE_IDLE &&
+            player.mediaItemCount > 0 &&
+            player.playerError == null
         val activePlaying = player.isPlaying ||
             (player.playWhenReady &&
                 player.playbackState != Player.STATE_ENDED &&
-                player.playbackState != Player.STATE_IDLE)
+                player.playbackState != Player.STATE_IDLE &&
+                player.playerError == null)
+        val err = lastPlaybackError ?: player.playerError?.let {
+            "${it.errorCodeName}: ${it.localizedMessage ?: "Playback failed"}"
+        }
         return mapOf(
             "currentPath" to currentPath,
             "isPlaying" to activePlaying,
             "isCompleted" to completed,
+            "isPrepared" to prepared,
             "positionMs" to position,
             "durationMs" to duration,
             "volume" to currentVolume.toDouble(),
             "speed" to currentSpeed.toDouble(),
             "backendName" to "AndroidX Media3 ExoPlayer",
+            "lastError" to err,
         )
     }
 
     fun release() {
+        exoPlayer?.currentPosition?.let { pos ->
+            if (pos > 0L) lastKnownPositionMs = pos
+        }
         isLoadingMediaItem = false
         hasNotifiedEndedForCurrentLoad = false
-        onRemoteAction = null
-        onSnapshotChanged = null
+        lastPlaybackError = null
         mediaSession?.release()
         mediaSession = null
         forwardingPlayer = null

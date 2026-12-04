@@ -616,6 +616,77 @@ void main() {
         expect(container.read(playbackProvider).isPlaying, isTrue);
       },
     );
+
+    test(
+      'togglePlayPause recovers from unprepared IDLE error state and unresponsive play() by reloading at paused position',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp('liquid_recover_');
+        addTearDown(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 40));
+          if (tempDir.existsSync()) {
+            try {
+              await tempDir.delete(recursive: true);
+            } catch (_) {}
+          }
+        });
+
+        final tracks = <TrackModel>[
+          for (var i = 0; i < 2; i++)
+            _sampleTrack(i, p.join(tempDir.path, 'recover_$i.flac')),
+        ];
+        final fakeEngine = _FakeAutoAdvanceEngine();
+        final store = PlaybackStateStore(storageDirPath: tempDir.path);
+
+        final container = ProviderContainer(
+          overrides: [
+            audioPlaybackEngineProvider.overrideWithValue(fakeEngine),
+            playbackStateStoreProvider.overrideWithValue(store),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final notifier = container.read(playbackProvider.notifier);
+        await notifier.playTrack(
+          tracks[0],
+          newQueue: tracks,
+          enablePolling: false,
+        );
+        await notifier.seekTo(85000);
+        expect(fakeEngine.loadCount, 1);
+
+        // Case A: Native ExoPlayer encounters an error / drops to STATE_IDLE mid-track.
+        fakeEngine.markIdleError(
+          'ERROR_CODE_IO_UNSPECIFIED: codec stalled in background',
+          positionMs: 85000,
+        );
+        fakeEngine.emitExternalSnapshot(await fakeEngine.getSnapshot());
+        expect(container.read(playbackProvider).isPlaying, isFalse);
+        expect(container.read(playbackProvider).positionMs, 85000);
+
+        // Tapping Play must reload at 85000 ms rather than calling dead play().
+        await notifier.togglePlayPause(enablePolling: false);
+        final recoveredA = container.read(playbackProvider);
+        expect(recoveredA.isPlaying, isTrue);
+        expect(recoveredA.currentIndex, 0);
+        expect(recoveredA.positionMs, 85000);
+        expect(recoveredA.lastError, isNull);
+        expect(fakeEngine.loadCount, 2);
+
+        // Case B: Even if snapshot says isPrepared=true, native play() fails silently
+        // (returns isPlaying=false) -> togglePlayPause falls back to loadAndPlay at 92000 ms.
+        await notifier.seekTo(92000);
+        await notifier.togglePlayPause(enablePolling: false);
+        expect(container.read(playbackProvider).isPlaying, isFalse);
+
+        fakeEngine.failNextPlayCalls = true;
+        await notifier.togglePlayPause(enablePolling: false);
+        final recoveredB = container.read(playbackProvider);
+        expect(recoveredB.isPlaying, isTrue);
+        expect(recoveredB.currentIndex, 0);
+        expect(recoveredB.positionMs, 92000);
+        expect(fakeEngine.loadCount, 3);
+      },
+    );
   });
 }
 
@@ -670,9 +741,13 @@ class _ContainerRefAdapter implements WidgetRef {
 
 class _FakeAutoAdvanceEngine implements AudioPlaybackEngine {
   Duration loadDelay = Duration.zero;
+  int loadCount = 0;
+  bool failNextPlayCalls = false;
   String? _currentPath;
   bool _isPlaying = false;
   bool _isCompleted = false;
+  bool _isPrepared = true;
+  String? _lastError;
   int _positionMs = 0;
   int _durationMs = 210000;
   double _volume = 1.0;
@@ -687,18 +762,29 @@ class _FakeAutoAdvanceEngine implements AudioPlaybackEngine {
       currentPath: _currentPath,
       isPlaying: _isPlaying,
       isCompleted: _isCompleted,
+      isPrepared: _isPrepared,
       positionMs: _positionMs,
       durationMs: _durationMs,
       volume: _volume,
       speed: _speed,
       backendName: backendName,
+      lastError: _lastError,
     );
   }
 
   void markCompleted() {
     _isPlaying = false;
     _isCompleted = true;
+    _isPrepared = true;
     _positionMs = _durationMs;
+  }
+
+  void markIdleError(String error, {required int positionMs}) {
+    _isPlaying = false;
+    _isCompleted = false;
+    _isPrepared = false;
+    _lastError = error;
+    _positionMs = positionMs;
   }
 
   void emitExternalSnapshot(PlaybackEngineSnapshot snap) {
@@ -719,6 +805,7 @@ class _FakeAutoAdvanceEngine implements AudioPlaybackEngine {
     TrackModel track, {
     int initialPositionMs = 0,
   }) async {
+    loadCount++;
     if (loadDelay > Duration.zero) {
       await Future<void>.delayed(loadDelay);
     }
@@ -727,11 +814,18 @@ class _FakeAutoAdvanceEngine implements AudioPlaybackEngine {
     _positionMs = initialPositionMs.clamp(0, _durationMs);
     _isPlaying = true;
     _isCompleted = false;
+    _isPrepared = true;
+    _lastError = null;
+    failNextPlayCalls = false;
     return _snap();
   }
 
   @override
   Future<PlaybackEngineSnapshot> play() async {
+    if (failNextPlayCalls || !_isPrepared || _lastError != null) {
+      _isPlaying = false;
+      return _snap();
+    }
     if (_isCompleted) {
       _positionMs = 0;
       _isCompleted = false;

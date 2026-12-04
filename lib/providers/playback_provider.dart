@@ -353,6 +353,8 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       positionMs: snap.positionMs,
       durationMs: snap.durationMs > 0 ? snap.durationMs : state.durationMs,
       backendName: snap.backendName,
+      lastError: snap.lastError,
+      clearError: snap.isPlaying && snap.lastError == null,
     );
     if (snap.isPlaying) {
       _startPollTimer();
@@ -734,41 +736,91 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     if (state.isPlaying) {
       _playbackGeneration++;
       _stopPollTimer();
-      final snap = await _engine.pause();
-      state = state.copyWith(
-        isPlaying: snap.isPlaying,
-        positionMs: snap.positionMs,
-        backendName: snap.backendName,
+      try {
+        final snap = await _engine.pause();
+        state = state.copyWith(
+          isPlaying: snap.isPlaying,
+          positionMs: snap.positionMs,
+          backendName: snap.backendName,
+          lastError: snap.lastError,
+        );
+        persistCurrentStateNow();
+      } catch (e) {
+        state = state.copyWith(
+          isPlaying: false,
+          lastError: '暂停失败: $e',
+        );
+      }
+      return;
+    }
+
+    _playbackGeneration++;
+    final track = state.currentTrack;
+    if (track == null) return;
+
+    PlaybackEngineSnapshot snap;
+    try {
+      snap = await _engine.getSnapshot();
+    } catch (_) {
+      await playTrack(
+        track,
+        enablePolling: enablePolling,
+        initialPositionMs: state.positionMs > 0 ? state.positionMs : 0,
       );
-      persistCurrentStateNow();
-    } else {
-      _playbackGeneration++;
-      final track = state.currentTrack;
-      if (track == null) return;
-      final snap = await _engine.getSnapshot();
-      if (snap.isCompleted ||
-          snap.currentPath == null ||
-          snap.currentPath != track.filePath) {
-        final resumeMs = !snap.isCompleted && state.positionMs > 0
-            ? state.positionMs
+      return;
+    }
+
+    final resumeMs = !snap.isCompleted &&
+            (snap.positionMs > 0 || state.positionMs > 0)
+        ? (snap.positionMs > 0 ? snap.positionMs : state.positionMs)
+        : 0;
+
+    if (snap.isCompleted ||
+        !snap.isPrepared ||
+        snap.lastError != null ||
+        snap.currentPath == null ||
+        snap.currentPath != track.filePath) {
+      await playTrack(
+        track,
+        enablePolling: enablePolling,
+        initialPositionMs: resumeMs,
+      );
+      return;
+    }
+
+    try {
+      final playSnap = await _engine.play();
+      if (!playSnap.isPlaying) {
+        final fallbackMs = !playSnap.isCompleted &&
+                (playSnap.positionMs > 0 || resumeMs > 0)
+            ? (playSnap.positionMs > 0 ? playSnap.positionMs : resumeMs)
             : 0;
         await playTrack(
           track,
           enablePolling: enablePolling,
-          initialPositionMs: resumeMs,
+          initialPositionMs: fallbackMs,
         );
         return;
       }
-      final playSnap = await _engine.play();
       state = state.copyWith(
         isPlaying: playSnap.isPlaying,
         positionMs: playSnap.positionMs,
+        durationMs: playSnap.durationMs > 0
+            ? playSnap.durationMs
+            : state.durationMs,
         backendName: playSnap.backendName,
+        clearError: true,
       );
       persistCurrentStateNow();
       if (enablePolling) {
         _startPollTimer();
       }
+    } catch (_) {
+      await playTrack(
+        track,
+        enablePolling: enablePolling,
+        initialPositionMs: resumeMs,
+      );
     }
   }
 
@@ -871,6 +923,13 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     }
   }
 
+  Future<void> syncOnAppResumed() async {
+    await refreshSnapshot();
+    if (state.isPlaying) {
+      _startPollTimer();
+    }
+  }
+
   Future<void> refreshSnapshot() async {
     if (_isHandlingCompletion) return;
     final gen = _playbackGeneration;
@@ -881,6 +940,8 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     if (snap.isCompleted) {
       await _handleTrackCompleted(snap);
       return;
+    } else if (!snap.isPlaying) {
+      _stopPollTimer();
     } else if (snap.isPlaying &&
         !state.gaplessEnabled &&
         state.crossfadeSeconds > 0 &&
@@ -901,6 +962,8 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       positionMs: snap.positionMs,
       durationMs: snap.durationMs > 0 ? snap.durationMs : state.durationMs,
       backendName: snap.backendName,
+      lastError: snap.lastError,
+      clearError: snap.isPlaying && snap.lastError == null,
     );
     final now = DateTime.now();
     if (_lastPersistedAt == null ||

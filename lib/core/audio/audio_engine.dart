@@ -12,6 +12,7 @@ class PlaybackEngineSnapshot {
     this.currentPath,
     this.isPlaying = false,
     this.isCompleted = false,
+    this.isPrepared = true,
     this.positionMs = 0,
     this.durationMs = 0,
     this.volume = 1.0,
@@ -23,6 +24,7 @@ class PlaybackEngineSnapshot {
   final String? currentPath;
   final bool isPlaying;
   final bool isCompleted;
+  final bool isPrepared;
   final int positionMs;
   final int durationMs;
   final double volume;
@@ -196,6 +198,7 @@ class AndroidMedia3AudioEngine implements AudioPlaybackEngine {
   PlaybackEngineSnapshot _fromMap(Map<Object?, Object?>? map) {
     if (map == null) {
       return const PlaybackEngineSnapshot(
+        isPrepared: false,
         backendName: 'AndroidX Media3 ExoPlayer',
       );
     }
@@ -203,12 +206,14 @@ class AndroidMedia3AudioEngine implements AudioPlaybackEngine {
       currentPath: map['currentPath'] as String?,
       isPlaying: map['isPlaying'] as bool? ?? false,
       isCompleted: map['isCompleted'] as bool? ?? false,
+      isPrepared: map['isPrepared'] as bool? ?? true,
       positionMs: (map['positionMs'] as num?)?.toInt() ?? 0,
       durationMs: (map['durationMs'] as num?)?.toInt() ?? 0,
       volume: (map['volume'] as num?)?.toDouble() ?? 1.0,
       speed: (map['speed'] as num?)?.toDouble() ?? 1.0,
       backendName:
           map['backendName'] as String? ?? 'AndroidX Media3 ExoPlayer',
+      lastError: map['lastError'] as String?,
     );
   }
 

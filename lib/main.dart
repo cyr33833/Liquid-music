@@ -84,6 +84,10 @@ class _LiquidPlayerAppState extends ConsumerState<LiquidPlayerApp>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(ref.read(playbackProvider.notifier).syncOnAppResumed());
+      return;
+    }
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {

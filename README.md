@@ -1,6 +1,6 @@
 # Liquid Player · 本地无损音乐播放器
 
-[![Version](https://img.shields.io/badge/Version-v0.3.2%20(Build%205)-0A84FF?style=flat-square)](https://github.com/cyr33833/Liquid-music/releases)
+[![Version](https://img.shields.io/badge/Version-v0.3.3%20(Build%206)-0A84FF?style=flat-square)](https://github.com/cyr33833/Liquid-music/releases)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue?style=flat-square)](LICENSE)
 [![Flutter](https://img.shields.io/badge/Flutter-3.47%2B-02569B?style=flat-square)](https://flutter.dev)
 [![Rust](https://img.shields.io/badge/Rust-lofty%20%2B%20rodio%20%2B%20symphonia-DEA584?style=flat-square)](https://www.rust-lang.org)
@@ -56,7 +56,7 @@
 ```text
 liquid_player/
 ├── README.md                                  # 项目总览、目录说明与使用指南
-├── pubspec.yaml                               # Flutter 工程配置、依赖声明、GoogleSans 字体资源与版本号 (0.3.2+5)
+├── pubspec.yaml                               # Flutter 工程配置、依赖声明、GoogleSans 字体资源与版本号 (0.3.3+6)
 ├── analysis_options.yaml                      # Dart 静态分析入口配置
 ├── lint_options.yaml                          # 项目严格代码规范规则（单引号、尾逗号、返回类型等）
 ├── .gitignore                                 # Git 忽略规则（忽略 build/、dist/、references/、.dart_tool/ 等）
