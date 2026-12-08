@@ -491,19 +491,12 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
   /// from [PlaybackStateStore] on cold start, falling back to queue sync if
   /// no persisted match exists.
   Future<void> restoreFromLibraryAndSavedState(List<TrackModel> tracks) async {
-    if (tracks.isEmpty) return;
     final saved = await _stateStore.load();
     if (saved == null) {
-      syncQueueFromLibrary(tracks);
+      if (tracks.isNotEmpty) {
+        syncQueueFromLibrary(tracks);
+      }
       return;
-    }
-
-    var matchIdx = -1;
-    if (saved.trackId != null && saved.trackId!.isNotEmpty) {
-      matchIdx = tracks.indexWhere((t) => t.id == saved.trackId);
-    }
-    if (matchIdx < 0 && saved.filePath != null && saved.filePath!.isNotEmpty) {
-      matchIdx = tracks.indexWhere((t) => t.filePath == saved.filePath);
     }
 
     RepeatMode restoredRepeat = state.repeatMode;
@@ -516,11 +509,38 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       }
     }
 
+    try {
+      await _engine.setVolume(saved.volume);
+    } catch (_) {}
+
+    if (tracks.isEmpty) {
+      state = state.copyWith(
+        repeatMode: restoredRepeat,
+        isShuffle: saved.isShuffle,
+        speed: saved.speed,
+        volume: saved.volume,
+        gaplessEnabled: saved.gaplessEnabled,
+        crossfadeSeconds: saved.crossfadeSeconds,
+      );
+      return;
+    }
+
+    var matchIdx = -1;
+    if (saved.trackId != null && saved.trackId!.isNotEmpty) {
+      matchIdx = tracks.indexWhere((t) => t.id == saved.trackId);
+    }
+    if (matchIdx < 0 && saved.filePath != null && saved.filePath!.isNotEmpty) {
+      matchIdx = tracks.indexWhere((t) => t.filePath == saved.filePath);
+    }
+
     if (matchIdx < 0) {
       state = state.copyWith(
         repeatMode: restoredRepeat,
         isShuffle: saved.isShuffle,
         speed: saved.speed,
+        volume: saved.volume,
+        gaplessEnabled: saved.gaplessEnabled,
+        crossfadeSeconds: saved.crossfadeSeconds,
       );
       syncQueueFromLibrary(tracks);
       return;
@@ -540,22 +560,27 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       repeatMode: restoredRepeat,
       isShuffle: saved.isShuffle,
       speed: saved.speed,
+      volume: saved.volume,
+      gaplessEnabled: saved.gaplessEnabled,
+      crossfadeSeconds: saved.crossfadeSeconds,
     );
     ref.read(appUiProvider.notifier).setCustomSeedColor(restoredTrack.seedColor);
   }
 
   void persistCurrentStateNow({bool sync = false}) {
     final track = state.currentTrack;
-    if (track == null || track.filePath.startsWith('demo://')) {
-      return;
-    }
+    final isRealTrack =
+        track != null && !track.filePath.startsWith('demo://');
     final resume = PlaybackResumeState(
-      trackId: track.id,
-      filePath: track.filePath,
-      positionMs: state.positionMs,
+      trackId: isRealTrack ? track.id : null,
+      filePath: isRealTrack ? track.filePath : null,
+      positionMs: isRealTrack ? state.positionMs : 0,
       repeatModeName: state.repeatMode.name,
       isShuffle: state.isShuffle,
       speed: state.speed,
+      volume: state.volume,
+      gaplessEnabled: state.gaplessEnabled,
+      crossfadeSeconds: state.crossfadeSeconds,
     );
     _latestResumeSnapshot = resume;
     _lastPersistedAt = DateTime.now();
@@ -627,10 +652,12 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
 
   void setGaplessEnabled(bool enabled) {
     state = state.copyWith(gaplessEnabled: enabled);
+    persistCurrentStateNow();
   }
 
   void setCrossfadeSeconds(int seconds) {
     state = state.copyWith(crossfadeSeconds: seconds.clamp(0, 12));
+    persistCurrentStateNow();
   }
 
   void setSleepTimerMinutes(int? minutes, {bool stopAfterCurrent = false}) {
@@ -824,6 +851,38 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     }
   }
 
+  Future<void> playAllInOrder(
+    List<TrackModel> tracks, {
+    bool enablePolling = true,
+  }) async {
+    if (tracks.isEmpty) return;
+    if (state.isShuffle) {
+      state = state.copyWith(isShuffle: false);
+    }
+    await playTrack(
+      tracks.first,
+      newQueue: tracks,
+      enablePolling: enablePolling,
+    );
+  }
+
+  Future<void> playShuffled(
+    List<TrackModel> tracks, {
+    bool enablePolling = true,
+  }) async {
+    if (tracks.isEmpty) return;
+    if (!state.isShuffle) {
+      state = state.copyWith(isShuffle: true);
+    }
+    final pickedIndex =
+        tracks.length == 1 ? 0 : _random.nextInt(tracks.length);
+    await playTrack(
+      tracks[pickedIndex],
+      newQueue: tracks,
+      enablePolling: enablePolling,
+    );
+  }
+
   Future<void> playNext({bool enablePolling = true}) async {
     if (state.queue.isEmpty) return;
     int nextIndex;
@@ -872,6 +931,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
   Future<void> setVolume(double volume) async {
     final snap = await _engine.setVolume(volume);
     state = state.copyWith(volume: snap.volume);
+    persistCurrentStateNow();
   }
 
   Future<void> setSpeed(double speed) async {

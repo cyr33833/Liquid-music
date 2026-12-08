@@ -242,7 +242,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       ],
                     ),
                   ),
-                  if (!isMobileWidth && !Platform.isAndroid)
+                  if (!isMobileWidth && !Platform.isAndroid) ...[
                     PrismListRow(
                       leading: GlyphIcon(
                         AppGlyphs.sidebar,
@@ -255,6 +255,21 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                         onChanged: uiNotifier.toggleSidebarTranslucent,
                       ),
                     ),
+                    PrismListRow(
+                      leading: GlyphIcon(
+                        AppGlyphs.minimize,
+                        size: 18,
+                        color: cs.primary,
+                      ),
+                      title: '关闭时缩小到任务栏托盘',
+                      subtitle: '点击关闭按钮时隐藏至系统托盘继续播放',
+                      trailing: Switch(
+                        value: uiState.minimizeToTrayOnClose,
+                        onChanged: (v) =>
+                            unawaited(uiNotifier.toggleMinimizeToTrayOnClose(v)),
+                      ),
+                    ),
+                  ],
                 ],
               ),
               const SizedBox(height: 18),

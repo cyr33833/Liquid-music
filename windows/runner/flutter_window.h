@@ -26,6 +26,12 @@ class FlutterWindow : public Win32Window {
 
  private:
   void SetupWindowChannel();
+  void InitTrayIcon();
+  void RemoveTrayIcon();
+  void ShowTrayContextMenu();
+  void HideToTray();
+  void RestoreFromTray();
+  void InvokeTrayAction(const char* action);
 
   // The project to run.
   flutter::DartProject project_;
@@ -33,9 +39,14 @@ class FlutterWindow : public Win32Window {
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
 
-  // Method channel for integrated custom title bar controls.
+  // Method channel for integrated custom title bar & tray controls.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       window_channel_;
+
+  bool tray_icon_added_ = false;
+  bool minimize_to_tray_on_close_ = true;
+  bool force_exit_ = false;
+  UINT taskbar_created_msg_ = 0;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

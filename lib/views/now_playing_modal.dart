@@ -2,22 +2,23 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart'
     show
         ColorScheme,
-        DialogRoute,
-        Material,
-        MaterialType,
+        Colors,
         RoundSliderThumbShape,
         Scaffold,
         Slider,
         SliderTheme,
         SliderThemeData,
         Theme;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart' hide RepeatMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rust_core/rust_core.dart' show ParsedLyricsDocument;
 
+import '../core/window/desktop_window_controller.dart';
 import '../models/track.dart';
 import '../providers/feedback_provider.dart';
 import '../providers/library_provider.dart';
@@ -29,21 +30,24 @@ import 'candidate_lookup_sheet.dart';
 import 'fullscreen_lyrics_page.dart';
 
 /// Opens the flagship adaptive Liquid Glass Now Playing screen:
-/// - Full-screen dedicated player screen on Android / narrow viewports
-/// - Elevated Liquid Glass split modal on wide desktop screens
+/// Full-window immersive screen on both Desktop (with native Windows Acrylic
+/// see-through backdrop) and Android / mobile viewports.
 Future<void> showNowPlayingModal(
   BuildContext context, {
   String? fallbackOriginalLyric,
   String? fallbackTranslatedLyric,
 }) async {
-  final useFullScreen =
+  final container = ProviderScope.containerOf(context, listen: false);
+  final isMobile =
       Platform.isAndroid || MediaQuery.sizeOf(context).width < 700;
-  if (useFullScreen) {
+  final initialBrightness = Theme.of(context).brightness;
+
+  try {
     await Navigator.of(context).push(
       PageRouteBuilder<void>(
         opaque: true,
-        transitionDuration: const Duration(milliseconds: 300),
-        reverseTransitionDuration: const Duration(milliseconds: 240),
+        transitionDuration: Duration(milliseconds: isMobile ? 300 : 240),
+        reverseTransitionDuration: Duration(milliseconds: isMobile ? 240 : 200),
         pageBuilder: (routeContext, _, _) => NowPlayingModal(
           isFullScreen: true,
           fallbackOriginalLyric: fallbackOriginalLyric,
@@ -54,36 +58,48 @@ Future<void> showNowPlayingModal(
             parent: animation,
             curve: Curves.easeOutCubic,
           );
-          return SlideTransition(
-            position: Tween<Offset>(
-              begin: const Offset(0, 1),
-              end: Offset.zero,
-            ).animate(curved),
-            child: child,
+          if (isMobile) {
+            return SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0, 1),
+                end: Offset.zero,
+              ).animate(curved),
+              child: child,
+            );
+          }
+          return FadeTransition(
+            opacity: curved,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0, 0.03),
+                end: Offset.zero,
+              ).animate(curved),
+              child: child,
+            ),
           );
         },
       ),
     );
-    return;
+  } finally {
+    final isFlutterTest = Platform.environment.containsKey('FLUTTER_TEST');
+    if (!kIsWeb && Platform.isWindows && !isFlutterTest) {
+      unawaited(
+        DesktopWindowController.setWindowBackdrop(
+          enabled: false,
+          isDark: initialBrightness == Brightness.dark,
+        ),
+      );
+    }
+    try {
+      container.read(appUiProvider.notifier).setDesktopBackdropActive(false);
+    } catch (_) {}
   }
-
-  await Navigator.of(context).push(
-    DialogRoute<void>(
-      context: context,
-      barrierDismissible: true,
-      barrierColor: Theme.of(context).colorScheme.modalScrim,
-      builder: (dialogContext) => NowPlayingModal(
-        fallbackOriginalLyric: fallbackOriginalLyric,
-        fallbackTranslatedLyric: fallbackTranslatedLyric,
-      ),
-    ),
-  );
 }
 
 class NowPlayingModal extends ConsumerStatefulWidget {
   const NowPlayingModal({
     super.key,
-    this.isFullScreen = false,
+    this.isFullScreen = true,
     this.fallbackOriginalLyric,
     this.fallbackTranslatedLyric,
   });
@@ -98,8 +114,66 @@ class NowPlayingModal extends ConsumerStatefulWidget {
 
 class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
   double? _draggingSeekMs;
+  bool? _lastSyncedAcrylic;
+  bool? _lastSyncedDark;
+  AppUiNotifier? _uiNotifier;
 
   static const List<double> _speedPresets = [0.8, 1.0, 1.25, 1.5];
+
+  @override
+  void initState() {
+    super.initState();
+    _uiNotifier = ref.read(appUiProvider.notifier);
+  }
+
+  @override
+  void dispose() {
+    final isFlutterTest = Platform.environment.containsKey('FLUTTER_TEST');
+    if (!kIsWeb &&
+        Platform.isWindows &&
+        !isFlutterTest &&
+        (_lastSyncedAcrylic ?? false)) {
+      unawaited(
+        DesktopWindowController.setWindowBackdrop(
+          enabled: false,
+          isDark: _lastSyncedDark ?? true,
+        ),
+      );
+    }
+    final notifier = _uiNotifier;
+    if (notifier != null) {
+      Future.microtask(() {
+        try {
+          notifier.setDesktopBackdropActive(false);
+        } catch (_) {}
+      });
+    }
+    super.dispose();
+  }
+
+  void _syncDesktopBackdrop({
+    required bool wantAcrylic,
+    required bool isDark,
+  }) {
+    if (_lastSyncedAcrylic == wantAcrylic && _lastSyncedDark == isDark) {
+      return;
+    }
+    _lastSyncedAcrylic = wantAcrylic;
+    _lastSyncedDark = isDark;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.read(appUiProvider.notifier).setDesktopBackdropActive(wantAcrylic);
+      final isFlutterTest = Platform.environment.containsKey('FLUTTER_TEST');
+      if (!kIsWeb && Platform.isWindows && !isFlutterTest) {
+        unawaited(
+          DesktopWindowController.setWindowBackdrop(
+            enabled: wantAcrylic,
+            isDark: isDark,
+          ),
+        );
+      }
+    });
+  }
 
   void _cycleSpeed(PlaybackNotifier notifier, double current) {
     var nextIdx = 0;
@@ -151,8 +225,23 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
               '${widget.fallbackTranslatedLyric ?? ''}'
               .trim();
     final parsedDoc = parseLyricsSafe(effectiveLrc);
+    final cs = Theme.of(context).colorScheme;
+    final isDark = cs.brightness == Brightness.dark;
+    final isMobileViewport =
+        Platform.isAndroid || MediaQuery.sizeOf(context).width < 700;
+    final isFlutterTest = Platform.environment.containsKey('FLUTTER_TEST');
+    final useAcrylic =
+        !isMobileViewport &&
+        !kIsWeb &&
+        Platform.isWindows &&
+        uiState.glassMode == LiquidGlassMode.standard;
 
-    if (widget.isFullScreen) {
+    _syncDesktopBackdrop(
+      wantAcrylic: useAcrylic && !isFlutterTest,
+      isDark: isDark,
+    );
+
+    if (isMobileViewport) {
       return _buildFullScreenPlayer(
         context,
         uiState: uiState,
@@ -167,104 +256,190 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
       );
     }
 
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(
-          maxWidth: 960,
-          maxHeight: 700,
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: ElevatedSurfaceTheme(
-            child: Builder(
-              builder: (elevatedContext) {
-                final cs = Theme.of(elevatedContext).colorScheme;
-                return Material(
-                  type: MaterialType.transparency,
-                  child: LiquidGlassPane(
-                    style: LiquidGlassStyle.alert(cs),
-                    corner: AppCorner.alert,
-                    padding: const EdgeInsets.all(22),
-                    child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final isWide = constraints.maxWidth >= 700;
-                      if (isWide) {
-                        return Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(
-                              flex: 5,
-                              child: SingleChildScrollView(
-                                child: _buildLeftPlayerColumn(
-                                  elevatedContext,
-                                  cs: cs,
-                                  activeTrack: activeTrack,
-                                  isFavorite: isFavorite,
-                                  playbackState: playbackState,
-                                  playbackNotifier: playbackNotifier,
-                                  libraryNotifier: libraryNotifier,
-                                  safeTotalMs: safeTotalMs,
-                                  effectivePosMs: effectivePosMs,
+    return _buildDesktopFullScreenPlayer(
+      context,
+      cs: cs,
+      uiState: uiState,
+      uiNotifier: uiNotifier,
+      activeTrack: activeTrack,
+      isFavorite: isFavorite,
+      playbackState: playbackState,
+      playbackNotifier: playbackNotifier,
+      libraryNotifier: libraryNotifier,
+      safeTotalMs: safeTotalMs,
+      effectivePosMs: effectivePosMs,
+      parsedDoc: parsedDoc,
+      useAcrylic: useAcrylic,
+    );
+  }
+
+  Widget _buildDesktopFullScreenPlayer(
+    BuildContext context, {
+    required ColorScheme cs,
+    required AppUiState uiState,
+    required AppUiNotifier uiNotifier,
+    required TrackModel? activeTrack,
+    required bool isFavorite,
+    required PlaybackState playbackState,
+    required PlaybackNotifier playbackNotifier,
+    required LibraryNotifier libraryNotifier,
+    required int safeTotalMs,
+    required double effectivePosMs,
+    required ParsedLyricsDocument parsedDoc,
+    required bool useAcrylic,
+  }) {
+    final isDark = cs.brightness == Brightness.dark;
+    final pageBg = SurfaceLevel.page.colorOf(cs);
+    final seedColor = activeTrack?.seedColor ?? uiState.seedColor;
+
+    final backPill = PressSurface(
+      key: const ValueKey('now_playing_close_btn'),
+      fill: useAcrylic
+          ? cs.onSurface.withValues(alpha: 0.08)
+          : SurfaceLevel.block.colorOf(cs),
+      shape: AppShape.full,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      onPressed: () => Navigator.of(context).pop(),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          GlyphIcon(
+            AppGlyphs.chevronDown,
+            size: 14,
+            color: cs.onSurface,
+          ),
+          const SizedBox(width: 6),
+          Text(
+            '返回音乐库',
+            style: AppTextStyle.caption1.of(
+              context,
+              emphasized: true,
+              color: cs.onSurface,
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final Widget topBar = Platform.isWindows
+        ? DesktopWindowTitleStrip(
+            alwaysOnTop: uiState.alwaysOnTop,
+            onToggleAlwaysOnTop: () => unawaited(uiNotifier.toggleAlwaysOnTop()),
+            onCloseWindow: () {
+              uiNotifier.persistSettingsNow(sync: true);
+              playbackNotifier.persistCurrentStateNow(sync: true);
+              unawaited(DesktopWindowController.close());
+            },
+            leading: backPill,
+          )
+        : Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: backPill,
+            ),
+          );
+
+    final decoration = BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: useAcrylic
+            ? (isDark
+                  ? [
+                      seedColor.withValues(alpha: 0.16),
+                      cs.surface.withValues(alpha: 0.28),
+                      cs.surface.withValues(alpha: 0.34),
+                    ]
+                  : [
+                      seedColor.withValues(alpha: 0.12),
+                      cs.surface.withValues(alpha: 0.34),
+                      cs.surface.withValues(alpha: 0.42),
+                    ])
+            : [
+                seedColor.withValues(alpha: isDark ? 0.18 : 0.12),
+                pageBg,
+                pageBg,
+              ],
+        stops: const [0.0, 0.55, 1.0],
+      ),
+    );
+
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () =>
+            Navigator.of(context).pop(),
+      },
+      child: Focus(
+        autofocus: true,
+        child: Scaffold(
+          backgroundColor: useAcrylic ? Colors.transparent : pageBg,
+          body: DecoratedBox(
+            decoration: decoration,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                topBar,
+                Expanded(
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1280),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(40, 12, 40, 28),
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final artSize =
+                                (constraints.maxHeight * 0.34).clamp(190.0, 250.0);
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(
+                                  flex: 5,
+                                  child: Center(
+                                    child: SingleChildScrollView(
+                                      child: _buildLeftPlayerColumn(
+                                        context,
+                                        cs: cs,
+                                        activeTrack: activeTrack,
+                                        isFavorite: isFavorite,
+                                        playbackState: playbackState,
+                                        playbackNotifier: playbackNotifier,
+                                        libraryNotifier: libraryNotifier,
+                                        safeTotalMs: safeTotalMs,
+                                        effectivePosMs: effectivePosMs,
+                                        artworkSize: artSize,
+                                        translucentPanels: useAcrylic,
+                                      ),
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ),
-                            const SizedBox(width: 20),
-                            const HairlineDivider(vertical: true),
-                            const SizedBox(width: 20),
-                            Expanded(
-                              flex: 7,
-                              child: _buildRightLyricsColumn(
-                                elevatedContext,
-                                cs: cs,
-                                uiState: uiState,
-                                uiNotifier: uiNotifier,
-                                playbackState: playbackState,
-                                playbackNotifier: playbackNotifier,
-                                parsedDoc: parsedDoc,
-                                maxHeight: 580,
-                              ),
-                            ),
-                          ],
-                        );
-                      }
-                      return SingleChildScrollView(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _buildLeftPlayerColumn(
-                              elevatedContext,
-                              cs: cs,
-                              activeTrack: activeTrack,
-                              isFavorite: isFavorite,
-                              playbackState: playbackState,
-                              playbackNotifier: playbackNotifier,
-                              libraryNotifier: libraryNotifier,
-                              safeTotalMs: safeTotalMs,
-                              effectivePosMs: effectivePosMs,
-                              showCloseButton: true,
-                            ),
-                            const SizedBox(height: 18),
-                            const HairlineDivider(),
-                            const SizedBox(height: 16),
-                            _buildRightLyricsColumn(
-                              elevatedContext,
-                              cs: cs,
-                              uiState: uiState,
-                              uiNotifier: uiNotifier,
-                              playbackState: playbackState,
-                              playbackNotifier: playbackNotifier,
-                              parsedDoc: parsedDoc,
-                              maxHeight: 320,
-                              showCloseButton: false,
-                            ),
-                          ],
+                                const SizedBox(width: 32),
+                                const HairlineDivider(vertical: true),
+                                const SizedBox(width: 32),
+                                Expanded(
+                                  flex: 7,
+                                  child: _buildRightLyricsColumn(
+                                    context,
+                                    cs: cs,
+                                    uiState: uiState,
+                                    uiNotifier: uiNotifier,
+                                    playbackState: playbackState,
+                                    playbackNotifier: playbackNotifier,
+                                    parsedDoc: parsedDoc,
+                                    maxHeight: double.infinity,
+                                    showCloseButton: false,
+                                    expandLyrics: true,
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
                         ),
-                      );
-                    },
+                      ),
+                    ),
                   ),
-                  ),
-                );
-              },
+                ),
+              ],
             ),
           ),
         ),
@@ -282,26 +457,18 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
     required LibraryNotifier libraryNotifier,
     required int safeTotalMs,
     required double effectivePosMs,
-    bool showCloseButton = false,
+    double artworkSize = 196,
+    bool translucentPanels = false,
   }) {
     final seedColor = activeTrack?.seedColor ?? cs.primary;
     final posLabel = TrackModel.formatMilliseconds(effectivePosMs.round());
     final durLabel = TrackModel.formatMilliseconds(safeTotalMs);
+    final isDark = cs.brightness == Brightness.dark;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.center,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (showCloseButton)
-          Align(
-            alignment: Alignment.centerRight,
-            child: PrismIconButton(
-              key: const ValueKey('now_playing_close_btn'),
-              glyph: AppGlyphs.close,
-              tooltip: '关闭',
-              onPressed: () => Navigator.of(context).pop(),
-            ),
-          ),
         const SizedBox(height: 6),
         Stack(
           alignment: Alignment.center,
@@ -310,12 +477,12 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
               lobes: 12,
               amplitude: 0.055,
               color: seedColor.withValues(alpha: 0.14),
-              size: 226,
+              size: artworkSize + 30,
             ),
             TrackArtworkBox(
               seedColor: seedColor,
               artworkPath: activeTrack?.artworkCachePath,
-              size: 196,
+              size: artworkSize,
               corner: AppCorner.xl,
               isActive: playbackState.isPlaying,
             ),
@@ -463,7 +630,9 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
 
         // Volume + Speed + Candidate Lookup
         SuperellipseBox(
-          color: SurfaceLevel.block.colorOf(cs),
+          color: translucentPanels
+              ? cs.onSurface.withValues(alpha: isDark ? 0.08 : 0.06)
+              : SurfaceLevel.block.colorOf(cs),
           corner: AppCorner.md,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Row(
@@ -537,6 +706,7 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
     required ParsedLyricsDocument parsedDoc,
     required double maxHeight,
     bool showCloseButton = true,
+    bool expandLyrics = false,
   }) {
     final activeIndex = findActiveLyricIndexSafe(
       parsedDoc,
@@ -609,7 +779,7 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
       children: [
         header,
         const SizedBox(height: 12),
-        if (showCloseButton)
+        if (expandLyrics || showCloseButton)
           Expanded(
             child: BilingualLyricsView(
               document: parsedDoc,

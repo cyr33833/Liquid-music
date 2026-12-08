@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -160,7 +161,7 @@ class LiquidNavigationShell extends StatelessWidget {
                     child: Column(
                       children: [
                         if (Platform.isWindows)
-                          _DesktopWindowTitleStrip(
+                          DesktopWindowTitleStrip(
                             alwaysOnTop: alwaysOnTop,
                             onToggleAlwaysOnTop: onToggleAlwaysOnTop,
                             onCloseWindow: onCloseWindow,
@@ -238,32 +239,54 @@ class LiquidNavigationShell extends StatelessWidget {
   }
 }
 
-class _DesktopWindowTitleStrip extends StatefulWidget {
-  const _DesktopWindowTitleStrip({
+class DesktopWindowTitleStrip extends StatefulWidget {
+  const DesktopWindowTitleStrip({
+    super.key,
     required this.alwaysOnTop,
     this.onToggleAlwaysOnTop,
     this.onCloseWindow,
+    this.leading,
   });
 
   final bool alwaysOnTop;
   final VoidCallback? onToggleAlwaysOnTop;
   final VoidCallback? onCloseWindow;
+  final Widget? leading;
 
   @override
-  State<_DesktopWindowTitleStrip> createState() =>
+  State<DesktopWindowTitleStrip> createState() =>
       _DesktopWindowTitleStripState();
 }
 
-class _DesktopWindowTitleStripState extends State<_DesktopWindowTitleStrip> {
+class _DesktopWindowTitleStripState extends State<DesktopWindowTitleStrip> {
   var _maximized = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (DesktopWindowController.isSupported) {
+      unawaited(
+        DesktopWindowController.isMaximized().then((value) {
+          if (mounted && value != _maximized) {
+            setState(() => _maximized = value);
+          }
+        }),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return SizedBox(
-      height: 34,
+      height: 36,
       child: Row(
         children: [
+          if (widget.leading != null) ...[
+            const SizedBox(width: 12),
+            widget.leading!,
+            const SizedBox(width: 8),
+          ],
           Expanded(
             child: GestureDetector(
               behavior: HitTestBehavior.translucent,

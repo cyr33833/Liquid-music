@@ -1,6 +1,6 @@
 # Liquid Player · 本地无损音乐播放器
 
-[![Version](https://img.shields.io/badge/Version-v0.3.3%20(Build%206)-0A84FF?style=flat-square)](https://github.com/cyr33833/Liquid-music/releases)
+[![Version](https://img.shields.io/badge/Version-v0.3.4%20(Build%207)-0A84FF?style=flat-square)](https://github.com/cyr33833/Liquid-music/releases)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue?style=flat-square)](LICENSE)
 [![Flutter](https://img.shields.io/badge/Flutter-3.47%2B-02569B?style=flat-square)](https://flutter.dev)
 [![Rust](https://img.shields.io/badge/Rust-lofty%20%2B%20rodio%20%2B%20symphonia-DEA584?style=flat-square)](https://www.rust-lang.org)
@@ -9,7 +9,7 @@
 
 一款从零构建的跨平台（**Windows 桌面端 + Android 移动端**）本地无损音乐播放器。采用 **Flutter + Riverpod** 构建 Liquid Glass 视觉界面，**Rust (`flutter_rust_bridge` + `lofty` + `rodio/symphonia`)** 驱动高速扫描、音频解码与 FLAC 原子写回，并在 Android 端结合 **AndroidX Media3 (`ExoPlayer` + `MediaSessionService`)** 提供后台播放与系统原生媒体通知栏。
 
-> 📦 **下载安装包**：前往 [GitHub Releases](https://github.com/cyr33833/Liquid-music/releases) 获取 Windows 便携版（`Liquid-Player-v0.3.1-windows-x64.zip`）与 Android 安装包（`Liquid-Player-v0.3.1-android.apk`）。
+> 📦 **下载安装包**：前往 [GitHub Releases](https://github.com/cyr33833/Liquid-music/releases) 获取 Windows 便携版（`Liquid-Player-v0.3.4-windows-x64.zip`）与 Android 安装包（`Liquid-Player-v0.3.4-android.apk`）。
 
 ---
 
@@ -29,20 +29,20 @@
    - **连续曲率超椭圆（Squircle）**：全项目统一采用 `RoundedSuperellipseBorder` / `RSuperellipse`，拒绝传统圆形圆角，并配备自动化测试门禁校验。
    - **四级表面明度与动态取色**：`SurfaceLevel.page -> card -> block -> inset` 清晰视觉层级；支持专辑封面动态取色（`鲜明 Vivid / 浸染 Tinted / 柔和 Soft / 极简黑白 Mono`）与浅色/深色/跟随系统主题。
    - **双档界面材质**：提供「**液态玻璃**（`Standard`）」与「**纯色性能**（`None`）」两档切换，避免多层嵌套模糊开销，支持高刷新率流畅渲染。
-   - **中英混排字体 & 自绘矢量图标**：内嵌 **Google Sans Flex** 作为英文/数字主字体，中文自动回退 **微软雅黑**（Windows）与系统 CJK 无衬线字体；全站使用 24×24 网格自绘矢量图标引擎 `AppGlyphs`；应用图标采用极简白底黑色音符自适应设计。
+   - **中英混排字体 & 自绘矢量图标**：内嵌 **Google Sans Flex** 作为英文/数字主字体，中文自动回退 **微软雅黑**（Windows）与系统 CJK 无衬线字体；全站使用 24×24 网格自绘矢量图标引擎 `AppGlyphs`；Windows 与 Android 应用图标均采用透明角落连续曲率超椭圆（Squircle）白底黑音符设计。
 
 2. **沉浸式播放器与居中纯净歌词**
-   - **跨端自适应播放体验**：Windows 桌面端弹出分栏玻璃播放窗，Android 移动端点击底栏直接滑入全屏独立播放页面，突出大图封面（纯净无竖线遮挡）与大字号歌曲标题。
+   - **跨端全屏播放与桌面亚克力透视**：Windows 桌面端与 Android 移动端统一在点击歌曲/底栏后全屏展开正在播放页；Windows 开启「液态玻璃」时自动启用原生 DWM Acrylic（`DWMSBT_TRANSIENTWINDOW` / Win10 `SetWindowCompositionAttribute` 回退）透视背景，可直接透过半透明渐变层看到并模糊映出窗口下方运行的其他桌面应用。
    - **Apple Music / BitChord 风格全屏歌词页**：完全去除左侧时间轴，通过 `RenderAbstractViewport` 精确计算让当前播放句居中停留；支持手动滚动暂留、点击歌词行即时跳转进度，以及「双语对照 / 仅原文 / 仅译文」一键切换。
 
 3. **跨平台无损引擎与原生通知栏**
-   - **Windows**：Rust `rodio + symphonia-all` WASAPI 无损解码播放，`main.cpp` 声明独立显卡高性能优先与自绘无边框窗口控制栏（置顶/最小化/最大化/关闭）。
+   - **Windows**：Rust `rodio + symphonia-all` WASAPI 无损解码播放，`main.cpp` 声明独立显卡高性能优先与自绘无边框窗口控制栏（置顶/最小化/最大化/关闭）；默认支持关闭缩小至系统托盘后台继续播放，并提供托盘左键唤醒与右键菜单（显示主窗口 / 播放暂停 / 下一首 / 退出）。
    - **Android**：解锁系统屏幕最高刷新率；内置 `LiquidPlaybackService`（`MediaSessionService` + `ExoPlayer`），提供带专辑封面、进度拖拽与上一首/暂停播放/下一首双向同步的系统通知栏与锁屏控制。
 
-4. **严格目录隔离扫描 & 断点续播**
-   - 支持 `FLAC / WAV / MP3 / AAC / M4A / OGG / OPUS` 递归扫描、封面提取缓存与 7 维浏览（歌曲、专辑、歌手多艺人拆分、流派、文件夹、收藏、最近播放）。
+4. **严格目录隔离扫描、一键随机与全量设置记忆**
+   - 支持 `FLAC / WAV / MP3 / AAC / M4A / OGG / OPUS` 递归扫描、封面提取缓存与 7 维浏览（歌曲、专辑、歌手多艺人拆分、流派、文件夹、收藏、最近播放）；曲库顶部与分类列表内置「**全部播放**」与「**随机播放**」双快捷入口。
    - **防全盘误扫隔离**：Android 禁止选择内部存储/SD 卡根目录、Windows 禁止选择磁盘根目录（`C:\`、`D:\`），并采用目录边界校验严格隔离扫描范围。
-   - **原子化断点续播**：通过 `PlaybackStateStore` 在切歌、拖动进度、暂停及前后台切换/窗口关闭时自动保存上次播放曲目、精确时间进度与循环/随机/倍速状态，重启后一键续听。
+   - **全量设置持久化 & 原子化断点续播**：通过 `UiSettingsStore`（`liquid_ui_settings.json`）持久化主题外观、界面材质、配色风格、侧边栏展开与半透明、窗口置顶、歌词显示模式，重启自动还原；`PlaybackStateStore` 同步保存上次曲目、毫秒进度、音量、无缝播放、淡入淡出及循环/随机/倍速状态。
 
 5. **候选匹配、火山引擎双语翻译与 FLAC 原子写入**
    - **候选匹配与手工确认**：集成 **LRCLIB** 歌词检索与 **MusicBrainz + Cover Art Archive** 封面/元数据查询（同时支持导入本地 `.lrc` 与本地图片），以候选清单供用户确认选中。
@@ -56,7 +56,7 @@
 ```text
 liquid_player/
 ├── README.md                                  # 项目总览、目录说明与使用指南
-├── pubspec.yaml                               # Flutter 工程配置、依赖声明、GoogleSans 字体资源与版本号 (0.3.3+6)
+├── pubspec.yaml                               # Flutter 工程配置、依赖声明、GoogleSans 字体资源与版本号 (0.3.4+7)
 ├── analysis_options.yaml                      # Dart 静态分析入口配置
 ├── lint_options.yaml                          # 项目严格代码规范规则（单引号、尾逗号、返回类型等）
 ├── .gitignore                                 # Git 忽略规则（忽略 build/、dist/、references/、.dart_tool/ 等）
@@ -79,7 +79,8 @@ liquid_player/
 │   │       └── desktop_window_controller.dart   # Windows 无边框窗口拖拽、置顶、最小化、最大化、主题与关闭通道
 │   ├── database/                              # 本地持久化层（原子临时文件替换写入）
 │   │   ├── library_database.dart              # 曲库索引、自建歌单、7 维聚合、根目录拦截与路径边界隔离清理
-│   │   └── playback_state_store.dart          # 断点续播状态存储（上次曲目、毫秒进度、播放模式、倍速）
+│   │   ├── playback_state_store.dart          # 断点续播状态存储（上次曲目、毫秒进度、音量、播放模式与 Engine 参数）
+│   │   └── ui_settings_store.dart             # 外观主题、液态玻璃档位、配色风格、侧边栏、置顶、托盘关闭与歌词模式持久化存储
 │   ├── models/                                # 数据模型定义
 │   │   ├── track.dart                         # 曲目模型、无损格式徽章与时长格式化工具
 │   │   └── library_views.dart                 # 专辑/歌手/流派/文件夹摘要、歌单模型与听歌统计视图模型
@@ -105,7 +106,7 @@ liquid_player/
 │   │   ├── playlists_queue_page.dart          # 播放队列拖拽重排、自建歌单管理、Gapless/Crossfade 与睡眠定时器
 │   │   ├── stats_page.dart                    # 听歌统计看板（无损纯度、高频曲目/歌手/专辑榜单）
 │   │   ├── settings_page.dart                 # 外观材质、扫描目录管理、火山引擎密钥配置、版本与后端状态
-│   │   ├── now_playing_modal.dart             # 正在播放页（桌面分栏弹窗 + Android 移动端独立全屏播放页）
+│   │   ├── now_playing_modal.dart             # 全屏沉浸正在播放页（桌面端含双栏歌词与原生 DWM Acrylic 透视背景）
 │   │   ├── fullscreen_lyrics_page.dart        # Apple Music / BitChord 风格暗色氛围全屏纯净歌词页
 │   │   └── candidate_lookup_sheet.dart        # 候选歌词/封面对比、双语翻译预览与 FLAC 原子注入弹窗
 │   └── widgets/                               # 通用业务组件
@@ -143,7 +144,7 @@ liquid_player/
 │   ├── CMakeLists.txt                         # 顶层 CMake 配置与自动捆绑 rust_core.dll
 │   └── runner/
 │       ├── main.cpp                           # 强制独立显卡高性能 GPU 偏好、DPI 感知与 COM 初始化
-│       ├── flutter_window.cpp / .h            # Win32 无边框拖拽/最小化/最大化/置顶通道与 DWM 深色适配
+│       ├── flutter_window.cpp / .h            # Win32 无边框拖拽/最小化/最大化/置顶/系统托盘缩入、DWM Acrylic 透视材质与主题同步通道
 │       ├── Runner.rc / resource.h             # Windows 版本信息与白底黑音符应用图标绑定
 │       └── resources/app_icon.ico             # 多尺寸（16~256 px）Windows 图标文件
 │

@@ -55,6 +55,7 @@ class LiquidShowcaseScreen extends ConsumerWidget {
           s.sidebarTranslucent,
           s.sidebarExpanded,
           s.alwaysOnTop,
+          s.desktopBackdropActive,
         ),
       ),
     );
@@ -64,6 +65,7 @@ class LiquidShowcaseScreen extends ConsumerWidget {
       0,
       kAppDestinations.length - 1,
     );
+    final desktopBackdropActive = shellState.$5;
 
     final Widget activePage = switch (pageIndex) {
       0 => const LibraryPage(key: ValueKey('nav_page_0')),
@@ -76,27 +78,37 @@ class LiquidShowcaseScreen extends ConsumerWidget {
       fit: StackFit.expand,
       children: [
         Positioned.fill(
-          child: LiquidNavigationShell(
-            destinations: kAppDestinations,
-            selectedIndex: pageIndex,
-            onSelectDestination: uiNotifier.selectDestination,
-            miniPlayer: const _ConnectedFloatingMiniPlayer(),
-            sidebarTranslucent: shellState.$2,
-            sidebarExpanded: shellState.$3,
-            onToggleSidebar: uiNotifier.toggleSidebarExpanded,
-            alwaysOnTop: shellState.$4,
-            onToggleAlwaysOnTop: () => unawaited(uiNotifier.toggleAlwaysOnTop()),
-            onCloseWindow: () {
-              ref
-                  .read(playbackProvider.notifier)
-                  .persistCurrentStateNow(sync: true);
-              unawaited(DesktopWindowController.close());
-            },
-            body: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 220),
-              switchInCurve: Curves.easeOutCubic,
-              switchOutCurve: Curves.easeInCubic,
-              child: activePage,
+          child: AnimatedOpacity(
+            opacity: desktopBackdropActive ? 0.0 : 1.0,
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            child: IgnorePointer(
+              ignoring: desktopBackdropActive,
+              child: LiquidNavigationShell(
+                destinations: kAppDestinations,
+                selectedIndex: pageIndex,
+                onSelectDestination: uiNotifier.selectDestination,
+                miniPlayer: const _ConnectedFloatingMiniPlayer(),
+                sidebarTranslucent: shellState.$2,
+                sidebarExpanded: shellState.$3,
+                onToggleSidebar: uiNotifier.toggleSidebarExpanded,
+                alwaysOnTop: shellState.$4,
+                onToggleAlwaysOnTop: () =>
+                    unawaited(uiNotifier.toggleAlwaysOnTop()),
+                onCloseWindow: () {
+                  uiNotifier.persistSettingsNow(sync: true);
+                  ref
+                      .read(playbackProvider.notifier)
+                      .persistCurrentStateNow(sync: true);
+                  unawaited(DesktopWindowController.close());
+                },
+                body: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 220),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  child: activePage,
+                ),
+              ),
             ),
           ),
         ),

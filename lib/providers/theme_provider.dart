@@ -1,8 +1,12 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart' show Brightness, Color, ColorScheme, ThemeMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rust_core/rust_core.dart';
 
 import '../core/window/desktop_window_controller.dart';
+import '../database/ui_settings_store.dart';
 import '../ui/ui.dart';
 
 enum LyricsDisplayMode {
@@ -102,11 +106,13 @@ class AppUiState {
     this.sidebarTranslucent = false,
     this.sidebarExpanded = true,
     this.alwaysOnTop = false,
+    this.minimizeToTrayOnClose = true,
     this.selectedNavIndex = 0,
     this.activeTrackIndex = 0,
     this.isPlaying = false,
     this.lyricsDisplayMode = LyricsDisplayMode.bilingual,
     this.customSeedColorOverride,
+    this.desktopBackdropActive = false,
   });
 
   final LiquidGlassMode glassMode;
@@ -115,11 +121,13 @@ class AppUiState {
   final bool sidebarTranslucent;
   final bool sidebarExpanded;
   final bool alwaysOnTop;
+  final bool minimizeToTrayOnClose;
   final int selectedNavIndex;
   final int activeTrackIndex;
   final bool isPlaying;
   final LyricsDisplayMode lyricsDisplayMode;
   final Color? customSeedColorOverride;
+  final bool desktopBackdropActive;
 
   DemoTrackSpec get activeTrack =>
       kDemoLosslessTracks[activeTrackIndex % kDemoLosslessTracks.length];
@@ -139,12 +147,14 @@ class AppUiState {
     bool? sidebarTranslucent,
     bool? sidebarExpanded,
     bool? alwaysOnTop,
+    bool? minimizeToTrayOnClose,
     int? selectedNavIndex,
     int? activeTrackIndex,
     bool? isPlaying,
     LyricsDisplayMode? lyricsDisplayMode,
     Color? customSeedColorOverride,
     bool clearCustomSeed = false,
+    bool? desktopBackdropActive,
   }) {
     return AppUiState(
       glassMode: glassMode ?? this.glassMode,
@@ -153,6 +163,8 @@ class AppUiState {
       sidebarTranslucent: sidebarTranslucent ?? this.sidebarTranslucent,
       sidebarExpanded: sidebarExpanded ?? this.sidebarExpanded,
       alwaysOnTop: alwaysOnTop ?? this.alwaysOnTop,
+      minimizeToTrayOnClose:
+          minimizeToTrayOnClose ?? this.minimizeToTrayOnClose,
       selectedNavIndex: selectedNavIndex ?? this.selectedNavIndex,
       activeTrackIndex: activeTrackIndex ?? this.activeTrackIndex,
       isPlaying: isPlaying ?? this.isPlaying,
@@ -160,38 +172,144 @@ class AppUiState {
       customSeedColorOverride: clearCustomSeed
           ? null
           : (customSeedColorOverride ?? this.customSeedColorOverride),
+      desktopBackdropActive:
+          desktopBackdropActive ?? this.desktopBackdropActive,
     );
   }
 }
 
+final uiSettingsStoreProvider = Provider<UiSettingsStore>((ref) {
+  final isFlutterTest = Platform.environment.containsKey('FLUTTER_TEST');
+  return UiSettingsStore(enabled: !isFlutterTest);
+});
+
 class AppUiNotifier extends Notifier<AppUiState> {
+  late UiSettingsStore _cachedStore;
+  PersistedUiSettings? _latestPersistedSettings;
+
+  static T _parseEnum<T extends Enum>(
+    List<T> values,
+    String? name,
+    T fallback,
+  ) {
+    if (name == null || name.isEmpty) return fallback;
+    for (final value in values) {
+      if (value.name == name) return value;
+    }
+    return fallback;
+  }
+
+  PersistedUiSettings _snapshotFromState(AppUiState value) {
+    return PersistedUiSettings(
+      themeModeName: value.themeMode.name,
+      glassModeName: value.glassMode.name,
+      colorStyleName: value.colorStyle.name,
+      sidebarTranslucent: value.sidebarTranslucent,
+      sidebarExpanded: value.sidebarExpanded,
+      alwaysOnTop: value.alwaysOnTop,
+      minimizeToTrayOnClose: value.minimizeToTrayOnClose,
+      lyricsDisplayModeName: value.lyricsDisplayMode.name,
+    );
+  }
+
   @override
-  AppUiState build() => const AppUiState();
+  AppUiState build() {
+    _cachedStore = ref.read(uiSettingsStoreProvider);
+    ref.onDispose(() {
+      final snap = _latestPersistedSettings;
+      if (snap != null) {
+        _cachedStore.saveSync(snap);
+      }
+    });
+
+    final saved = _cachedStore.loadSync();
+    if (saved == null) {
+      const initial = AppUiState();
+      _latestPersistedSettings = _snapshotFromState(initial);
+      return initial;
+    }
+
+    final initial = AppUiState(
+      themeMode: _parseEnum(
+        ThemeMode.values,
+        saved.themeModeName,
+        ThemeMode.system,
+      ),
+      glassMode: _parseEnum(
+        LiquidGlassMode.values,
+        saved.glassModeName,
+        LiquidGlassMode.standard,
+      ),
+      colorStyle: _parseEnum(
+        ColorStyle.values,
+        saved.colorStyleName,
+        ColorStyle.vivid,
+      ),
+      sidebarTranslucent: saved.sidebarTranslucent ?? false,
+      sidebarExpanded: saved.sidebarExpanded ?? true,
+      alwaysOnTop: saved.alwaysOnTop ?? false,
+      minimizeToTrayOnClose: saved.minimizeToTrayOnClose ?? true,
+      lyricsDisplayMode: _parseEnum(
+        LyricsDisplayMode.values,
+        saved.lyricsDisplayModeName,
+        LyricsDisplayMode.bilingual,
+      ),
+    );
+    _latestPersistedSettings = _snapshotFromState(initial);
+    return initial;
+  }
+
+  void persistSettingsNow({bool sync = false}) {
+    final snap = _snapshotFromState(state);
+    _latestPersistedSettings = snap;
+    if (sync) {
+      _cachedStore.saveSync(snap);
+    } else {
+      unawaited(_cachedStore.save(snap));
+    }
+  }
+
+  void setDesktopBackdropActive(bool active) {
+    if (state.desktopBackdropActive == active) return;
+    state = state.copyWith(desktopBackdropActive: active);
+  }
 
   void setGlassMode(LiquidGlassMode mode) {
     state = state.copyWith(glassMode: mode);
+    persistSettingsNow();
   }
 
   void setThemeMode(ThemeMode mode) {
     state = state.copyWith(themeMode: mode);
+    persistSettingsNow();
   }
 
   void setColorStyle(ColorStyle style) {
     state = state.copyWith(colorStyle: style);
+    persistSettingsNow();
   }
 
   void toggleSidebarTranslucent(bool value) {
     state = state.copyWith(sidebarTranslucent: value);
+    persistSettingsNow();
   }
 
   void toggleSidebarExpanded() {
     state = state.copyWith(sidebarExpanded: !state.sidebarExpanded);
+    persistSettingsNow();
   }
 
   Future<void> toggleAlwaysOnTop() async {
     final next = !state.alwaysOnTop;
     state = state.copyWith(alwaysOnTop: next);
+    persistSettingsNow();
     await DesktopWindowController.setAlwaysOnTop(next);
+  }
+
+  Future<void> toggleMinimizeToTrayOnClose(bool value) async {
+    state = state.copyWith(minimizeToTrayOnClose: value);
+    persistSettingsNow();
+    await DesktopWindowController.setMinimizeToTrayOnClose(value);
   }
 
   void selectDestination(int index) {
@@ -223,6 +341,7 @@ class AppUiNotifier extends Notifier<AppUiState> {
 
   void setLyricsDisplayMode(LyricsDisplayMode mode) {
     state = state.copyWith(lyricsDisplayMode: mode);
+    persistSettingsNow();
   }
 }
 

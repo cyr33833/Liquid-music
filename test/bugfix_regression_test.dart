@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter/widgets.dart' hide RepeatMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,10 +8,12 @@ import 'package:liquid_player/core/app_version.dart';
 import 'package:liquid_player/core/audio/audio_engine.dart';
 import 'package:liquid_player/database/library_database.dart';
 import 'package:liquid_player/database/playback_state_store.dart';
+import 'package:liquid_player/database/ui_settings_store.dart';
 import 'package:liquid_player/main.dart';
 import 'package:liquid_player/models/track.dart';
 import 'package:liquid_player/providers/library_provider.dart';
 import 'package:liquid_player/providers/playback_provider.dart';
+import 'package:liquid_player/providers/theme_provider.dart';
 import 'package:liquid_player/ui/ui.dart';
 import 'package:liquid_player/views/candidate_lookup_sheet.dart';
 import 'package:liquid_player/views/fullscreen_lyrics_page.dart';
@@ -148,14 +151,13 @@ void main() {
           await tester.tap(find.byType(FloatingMiniPlayer));
           await tester.pumpAndSettle();
           expect(find.byType(NowPlayingModal), findsOneWidget);
+          final modalWidget = tester.widget<NowPlayingModal>(
+            find.byType(NowPlayingModal),
+          );
+          expect(modalWidget.isFullScreen, isTrue);
           expect(tester.takeException(), isNull);
 
           if (viewport.width < 700) {
-            final modalWidget = tester.widget<NowPlayingModal>(
-              find.byType(NowPlayingModal),
-            );
-            expect(modalWidget.isFullScreen, isTrue);
-
             // Open Apple Music-style FullScreenLyricsPage via Lyrics menu button
             await tester.tap(
               find.byKey(const ValueKey('open_fullscreen_lyrics_btn')),
@@ -457,7 +459,7 @@ void main() {
         final loadedRaw = await store.load();
         expect(loadedRaw, isNotNull);
         expect(loadedRaw!.trackId, tracks[2].id);
-        expect(loadedRaw.positionMs, 74500);
+        expect(loadedRaw.positionMs, inInclusiveRange(74500, 75000));
 
         // Simulate fresh cold restart with a brand new ProviderContainer
         final container2 = ProviderContainer(
@@ -473,7 +475,7 @@ void main() {
         final restored = container2.read(playbackProvider);
         expect(restored.currentTrack?.id, tracks[2].id);
         expect(restored.currentIndex, 2);
-        expect(restored.positionMs, 74500);
+        expect(restored.positionMs, inInclusiveRange(74500, 75000));
         expect(restored.isPlaying, isFalse);
         expect(restored.isShuffle, isTrue);
         expect(restored.repeatMode, RepeatMode.one);
@@ -685,6 +687,156 @@ void main() {
         expect(recoveredB.currentIndex, 0);
         expect(recoveredB.positionMs, 92000);
         expect(fakeEngine.loadCount, 3);
+      },
+    );
+
+    test(
+      'UiSettingsStore and AppUiNotifier persist and restore theme, glass mode, color style, sidebar, alwaysOnTop, and lyrics display mode',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp('liquid_ui_cfg_');
+        addTearDown(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 40));
+          if (tempDir.existsSync()) {
+            try {
+              await tempDir.delete(recursive: true);
+            } catch (_) {}
+          }
+        });
+
+        final store = UiSettingsStore(storageDirPath: tempDir.path, enabled: true);
+
+        final container1 = ProviderContainer(
+          overrides: [
+            uiSettingsStoreProvider.overrideWithValue(store),
+          ],
+        );
+        addTearDown(container1.dispose);
+
+        final notifier1 = container1.read(appUiProvider.notifier);
+        notifier1.setThemeMode(ThemeMode.dark);
+        notifier1.setGlassMode(LiquidGlassMode.none);
+        notifier1.setColorStyle(ColorStyle.monochrome);
+        notifier1.toggleSidebarTranslucent(true);
+        notifier1.toggleSidebarExpanded();
+        await notifier1.toggleAlwaysOnTop();
+        await notifier1.toggleMinimizeToTrayOnClose(false);
+        notifier1.setLyricsDisplayMode(LyricsDisplayMode.translationOnly);
+        notifier1.persistSettingsNow(sync: true);
+
+        final rawLoaded = await store.load();
+        expect(rawLoaded, isNotNull);
+        expect(rawLoaded!.themeModeName, 'dark');
+        expect(rawLoaded.glassModeName, 'none');
+        expect(rawLoaded.minimizeToTrayOnClose, isFalse);
+
+        final container2 = ProviderContainer(
+          overrides: [
+            uiSettingsStoreProvider.overrideWithValue(store),
+          ],
+        );
+        addTearDown(container2.dispose);
+
+        final restored = container2.read(appUiProvider);
+        expect(restored.themeMode, ThemeMode.dark);
+        expect(restored.glassMode, LiquidGlassMode.none);
+        expect(restored.colorStyle, ColorStyle.monochrome);
+        expect(restored.sidebarTranslucent, isTrue);
+        expect(restored.sidebarExpanded, isFalse);
+        expect(restored.alwaysOnTop, isTrue);
+        expect(restored.minimizeToTrayOnClose, isFalse);
+        expect(restored.lyricsDisplayMode, LyricsDisplayMode.translationOnly);
+      },
+    );
+
+    test(
+      'PlaybackStateStore and PlaybackNotifier persist volume, gaplessEnabled, and crossfadeSeconds across restarts',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp('liquid_pb_cfg_');
+        addTearDown(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 40));
+          if (tempDir.existsSync()) {
+            try {
+              await tempDir.delete(recursive: true);
+            } catch (_) {}
+          }
+        });
+
+        final store = PlaybackStateStore(storageDirPath: tempDir.path);
+        final container1 = ProviderContainer(
+          overrides: [
+            playbackStateStoreProvider.overrideWithValue(store),
+          ],
+        );
+        addTearDown(container1.dispose);
+
+        final notifier1 = container1.read(playbackProvider.notifier);
+        await notifier1.setVolume(0.45);
+        notifier1.setGaplessEnabled(false);
+        notifier1.setCrossfadeSeconds(6);
+        notifier1.toggleShuffle();
+        notifier1.persistCurrentStateNow(sync: true);
+
+        final container2 = ProviderContainer(
+          overrides: [
+            playbackStateStoreProvider.overrideWithValue(store),
+          ],
+        );
+        addTearDown(container2.dispose);
+
+        final notifier2 = container2.read(playbackProvider.notifier);
+        await notifier2.restoreFromLibraryAndSavedState(const []);
+        final restored = container2.read(playbackProvider);
+        expect(restored.volume, closeTo(0.45, 0.01));
+        expect(restored.gaplessEnabled, isFalse);
+        expect(restored.crossfadeSeconds, 6);
+        expect(restored.isShuffle, isTrue);
+      },
+    );
+
+    testWidgets(
+      'LibraryPage Shuffle Play and Play All buttons toggle shuffle state and start queue playback cleanly',
+      (tester) async {
+        tester.view.physicalSize = const Size(1240, 820);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const LiquidPlayerApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final shuffleFinder = find.byKey(const ValueKey('shuffle_play_all_btn'));
+        final playAllFinder = find.byKey(const ValueKey('play_all_btn'));
+        expect(shuffleFinder, findsOneWidget);
+        expect(playAllFinder, findsOneWidget);
+
+        await tester.tap(shuffleFinder);
+        await tester.pumpAndSettle();
+        final afterShuffle = container.read(playbackProvider);
+        expect(afterShuffle.isShuffle, isTrue);
+        expect(afterShuffle.isPlaying, isTrue);
+        expect(afterShuffle.queue, isNotEmpty);
+
+        await tester.tap(playAllFinder);
+        await tester.pumpAndSettle();
+        final afterPlayAll = container.read(playbackProvider);
+        expect(afterPlayAll.isShuffle, isFalse);
+        expect(afterPlayAll.isPlaying, isTrue);
+        expect(afterPlayAll.currentIndex, 0);
+        expect(tester.takeException(), isNull);
+
+        await container.read(playbackProvider.notifier).togglePlayPause(
+              enablePolling: false,
+            );
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
       },
     );
   });

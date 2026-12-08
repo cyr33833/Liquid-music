@@ -15,6 +15,7 @@ import 'package:flutter/material.dart'
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/window/desktop_window_controller.dart';
 import '../models/track.dart';
 import '../providers/feedback_provider.dart';
 import '../providers/playback_provider.dart';
@@ -146,52 +147,82 @@ class _FullScreenLyricsPageState extends ConsumerState<FullScreenLyricsPage> {
 
     final posLabel = TrackModel.formatMilliseconds(effectivePosMs.round());
     final durLabel = TrackModel.formatMilliseconds(safeTotalMs);
+    final useAcrylic =
+        Platform.isWindows &&
+        MediaQuery.sizeOf(context).width >= 700 &&
+        uiState.glassMode == LiquidGlassMode.standard;
 
     return Scaffold(
-      backgroundColor: bottomBg,
+      backgroundColor: useAcrylic ? Colors.transparent : bottomBg,
       body: Stack(
         fit: StackFit.expand,
         children: [
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [topBg, midBg, bottomBg],
-              ),
-            ),
-          ),
-          if (hasArtworkBackdrop)
-            Opacity(
-              opacity: 0.24,
-              child: ImageFiltered(
-                imageFilter: ImageFilter.blur(sigmaX: 52, sigmaY: 52),
-                child: Image.file(
-                  File(artPath),
-                  fit: BoxFit.cover,
-                  gaplessPlayback: true,
-                  cacheWidth: 256,
-                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          if (!useAcrylic) ...[
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [topBg, midBg, bottomBg],
                 ),
               ),
             ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Colors.black.withValues(alpha: 0.22),
-                  Colors.black.withValues(alpha: 0.14),
-                  Colors.black.withValues(alpha: 0.42),
-                ],
+            if (hasArtworkBackdrop)
+              Opacity(
+                opacity: 0.24,
+                child: ImageFiltered(
+                  imageFilter: ImageFilter.blur(sigmaX: 52, sigmaY: 52),
+                  child: Image.file(
+                    File(artPath),
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                    cacheWidth: 256,
+                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                  ),
+                ),
+              ),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.black.withValues(alpha: 0.22),
+                    Colors.black.withValues(alpha: 0.14),
+                    Colors.black.withValues(alpha: 0.42),
+                  ],
+                ),
               ),
             ),
-          ),
+          ] else
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    seedColor.withValues(alpha: 0.22),
+                    Colors.black.withValues(alpha: 0.46),
+                    Colors.black.withValues(alpha: 0.56),
+                  ],
+                ),
+              ),
+            ),
           SafeArea(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (Platform.isWindows && MediaQuery.sizeOf(context).width >= 700)
+                  DesktopWindowTitleStrip(
+                    alwaysOnTop: uiState.alwaysOnTop,
+                    onToggleAlwaysOnTop: () =>
+                        unawaited(uiNotifier.toggleAlwaysOnTop()),
+                    onCloseWindow: () {
+                      uiNotifier.persistSettingsNow(sync: true);
+                      playbackNotifier.persistCurrentStateNow(sync: true);
+                      unawaited(DesktopWindowController.close());
+                    },
+                  ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
                   child: Row(

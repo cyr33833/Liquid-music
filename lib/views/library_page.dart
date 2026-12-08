@@ -212,6 +212,20 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     ref.read(appUiProvider.notifier).setCustomSeedColor(target.seedColor);
   }
 
+  void _playAllInOrder(List<TrackModel> tracks) {
+    if (tracks.isEmpty) return;
+    unawaited(ref.read(playbackProvider.notifier).playAllInOrder(tracks));
+    ref.read(appUiProvider.notifier).setCustomSeedColor(tracks.first.seedColor);
+  }
+
+  void _shufflePlayTrackList(List<TrackModel> tracks) {
+    if (tracks.isEmpty) return;
+    unawaited(ref.read(playbackProvider.notifier).playShuffled(tracks));
+    ref
+        .read(appFeedbackProvider.notifier)
+        .show('已开启随机播放（${tracks.length} 首曲目）');
+  }
+
   Future<void> _showTrackQuickMenu(TrackModel track) async {
     final playlists = ref.read(libraryProvider).playlists;
     await Navigator.of(context).push(
@@ -566,15 +580,21 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                             : _scanDetectedOrPickFolder,
                       ),
                       PrismButton(
+                        key: const ValueKey('play_all_btn'),
                         label: '全部播放',
                         glyph: AppGlyphs.play,
                         filled: true,
                         onPressed: filteredSongs.isEmpty
                             ? null
-                            : () => _playTrackList(
-                                filteredSongs,
-                                filteredSongs.first,
-                              ),
+                            : () => _playAllInOrder(filteredSongs),
+                      ),
+                      PrismButton(
+                        key: const ValueKey('shuffle_play_all_btn'),
+                        label: '随机播放',
+                        glyph: AppGlyphs.shuffle,
+                        onPressed: filteredSongs.isEmpty
+                            ? null
+                            : () => _shufflePlayTrackList(filteredSongs),
                       ),
                     ],
                   ),
@@ -790,16 +810,26 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                           ),
                         ],
                       ),
-                      PrismButton(
-                        label: '播放本列表',
-                        glyph: AppGlyphs.play,
-                        filled: true,
-                        onPressed: drillDown.tracks.isEmpty
-                            ? null
-                            : () => _playTrackList(
-                                drillDown!.tracks,
-                                drillDown.tracks.first,
-                              ),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          PrismButton(
+                            label: '播放本列表',
+                            glyph: AppGlyphs.play,
+                            filled: true,
+                            onPressed: drillDown.tracks.isEmpty
+                                ? null
+                                : () => _playAllInOrder(drillDown!.tracks),
+                          ),
+                          PrismButton(
+                            label: '随机播放',
+                            glyph: AppGlyphs.shuffle,
+                            onPressed: drillDown.tracks.isEmpty
+                                ? null
+                                : () => _shufflePlayTrackList(drillDown!.tracks),
+                          ),
+                        ],
                       ),
                     ],
                   ),

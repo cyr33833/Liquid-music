@@ -71,6 +71,32 @@ class _LiquidPlayerAppState extends ConsumerState<LiquidPlayerApp>
     final isFlutterTest = Platform.environment.containsKey('FLUTTER_TEST');
     if (!isFlutterTest) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (DesktopWindowController.isSupported) {
+          final ui = ref.read(appUiProvider);
+          if (ui.alwaysOnTop) {
+            unawaited(DesktopWindowController.setAlwaysOnTop(true));
+          }
+          unawaited(
+            DesktopWindowController.setMinimizeToTrayOnClose(
+              ui.minimizeToTrayOnClose,
+            ),
+          );
+          DesktopWindowController.setTrayActionHandler(
+            onTogglePlay: () {
+              unawaited(ref.read(playbackProvider.notifier).togglePlayPause());
+            },
+            onNextTrack: () {
+              unawaited(ref.read(playbackProvider.notifier).playNext());
+            },
+            onQuit: () {
+              ref.read(appUiProvider.notifier).persistSettingsNow(sync: true);
+              ref
+                  .read(playbackProvider.notifier)
+                  .persistCurrentStateNow(sync: true);
+              unawaited(DesktopWindowController.exitApp());
+            },
+          );
+        }
         unawaited(_bootstrapAppLibrary());
       });
     }
@@ -78,6 +104,7 @@ class _LiquidPlayerAppState extends ConsumerState<LiquidPlayerApp>
 
   @override
   void dispose() {
+    DesktopWindowController.setTrayActionHandler();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -91,6 +118,7 @@ class _LiquidPlayerAppState extends ConsumerState<LiquidPlayerApp>
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
+      ref.read(appUiProvider.notifier).persistSettingsNow(sync: true);
       ref.read(playbackProvider.notifier).persistCurrentStateNow(sync: true);
     }
   }
@@ -106,7 +134,7 @@ class _LiquidPlayerAppState extends ConsumerState<LiquidPlayerApp>
     if (!mounted) return;
     final libNotifier = ref.read(libraryProvider.notifier);
     final tracks = await libNotifier.bootstrapLibraryAndAutoScan();
-    if (!mounted || tracks.isEmpty) return;
+    if (!mounted) return;
 
     final playbackNotifier = ref.read(playbackProvider.notifier);
     await playbackNotifier.restoreFromLibraryAndSavedState(tracks);
@@ -156,8 +184,11 @@ class _LiquidPlayerAppState extends ConsumerState<LiquidPlayerApp>
           fontFamilyFallback: kAppFontFamilyFallback,
           scaffoldBackgroundColor: SurfaceLevel.page.colorOf(darkScheme),
         ),
-        home: const Scaffold(
-          body: LiquidShowcaseScreen(),
+        home: Scaffold(
+          backgroundColor: uiState.desktopBackdropActive
+              ? Colors.transparent
+              : null,
+          body: const LiquidShowcaseScreen(),
         ),
       ),
     );

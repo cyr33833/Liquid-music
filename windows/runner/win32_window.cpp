@@ -230,6 +230,9 @@ Win32Window::MessageHandler(HWND hwnd,
       return 0;
     }
 
+    case WM_ERASEBKGND:
+      return 1;
+
     case WM_DESTROY:
       window_handle_ = nullptr;
       Destroy();
