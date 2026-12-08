@@ -10,6 +10,12 @@
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
 #endif
+#ifndef DWMWA_WINDOW_CORNER_PREFERENCE
+#define DWMWA_WINDOW_CORNER_PREFERENCE 33
+#endif
+#ifndef DWMWCP_ROUND
+#define DWMWCP_ROUND 2
+#endif
 #ifndef DWMWA_SYSTEMBACKDROP_TYPE
 #define DWMWA_SYSTEMBACKDROP_TYPE 38
 #endif
@@ -199,6 +205,9 @@ void FlutterWindow::SetupWindowChannel() {
           if (enabled) {
             const MARGINS glass_margins = {-1, -1, -1, -1};
             DwmExtendFrameIntoClientArea(hwnd, &glass_margins);
+            const int corner_pref = DWMWCP_ROUND;
+            DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE,
+                                  &corner_pref, sizeof(corner_pref));
             int backdrop = DWMSBT_TRANSIENTWINDOW;
             HRESULT hr = DwmSetWindowAttribute(
                 hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &backdrop, sizeof(backdrop));
@@ -214,6 +223,9 @@ void FlutterWindow::SetupWindowChannel() {
             }
             const MARGINS caption_margins = {0, 0, 1, 0};
             DwmExtendFrameIntoClientArea(hwnd, &caption_margins);
+            const int corner_pref = DWMWCP_ROUND;
+            DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE,
+                                  &corner_pref, sizeof(corner_pref));
           }
 
           SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,

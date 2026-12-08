@@ -140,8 +140,10 @@ bool Win32Window::Create(const std::wstring& title,
   UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
   double scale_factor = dpi / 96.0;
 
-  HWND window = CreateWindow(
-      window_class, title.c_str(), WS_OVERLAPPEDWINDOW,
+  constexpr DWORD kWindowStyle =
+      WS_POPUP | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
+  HWND window = CreateWindowEx(
+      WS_EX_APPWINDOW, window_class, title.c_str(), kWindowStyle,
       Scale(origin.x, scale_factor), Scale(origin.y, scale_factor),
       Scale(size.width, scale_factor), Scale(size.height, scale_factor),
       nullptr, nullptr, GetModuleHandle(nullptr), this);
@@ -227,7 +229,40 @@ Win32Window::MessageHandler(HWND hwnd,
       const double scale = dpi / 96.0;
       mmi->ptMinTrackSize.x = Scale(420, scale);
       mmi->ptMinTrackSize.y = Scale(580, scale);
+      HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+      MONITORINFO mi{};
+      mi.cbSize = sizeof(mi);
+      if (GetMonitorInfo(monitor, &mi)) {
+        mmi->ptMaxPosition.x = mi.rcWork.left - mi.rcMonitor.left;
+        mmi->ptMaxPosition.y = mi.rcWork.top - mi.rcMonitor.top;
+        mmi->ptMaxSize.x = mi.rcWork.right - mi.rcWork.left;
+        mmi->ptMaxSize.y = mi.rcWork.bottom - mi.rcWork.top;
+      }
       return 0;
+    }
+
+    case WM_NCHITTEST: {
+      const LRESULT hit =
+          DefWindowProc(window_handle_, message, wparam, lparam);
+      if (hit == HTCLIENT && !IsZoomed(hwnd)) {
+        RECT rc{};
+        if (GetWindowRect(hwnd, &rc)) {
+          const int x = static_cast<int>(static_cast<short>(LOWORD(lparam)));
+          const int y = static_cast<int>(static_cast<short>(HIWORD(lparam)));
+          const UINT dpi = GetDpiForWindow(hwnd);
+          const int resize_margin = Scale(5, dpi / 96.0);
+          if (y >= rc.top && y < rc.top + resize_margin) {
+            if (x >= rc.left && x < rc.left + resize_margin * 2) {
+              return HTTOPLEFT;
+            }
+            if (x <= rc.right && x > rc.right - resize_margin * 2) {
+              return HTTOPRIGHT;
+            }
+            return HTTOP;
+          }
+        }
+      }
+      return hit;
     }
 
     case WM_ERASEBKGND:

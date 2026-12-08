@@ -323,6 +323,7 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
 
     final Widget topBar = Platform.isWindows
         ? DesktopWindowTitleStrip(
+            height: 44.0,
             alwaysOnTop: uiState.alwaysOnTop,
             onToggleAlwaysOnTop: () => unawaited(uiNotifier.toggleAlwaysOnTop()),
             onCloseWindow: () {

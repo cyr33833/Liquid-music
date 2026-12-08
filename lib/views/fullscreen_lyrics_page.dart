@@ -214,6 +214,7 @@ class _FullScreenLyricsPageState extends ConsumerState<FullScreenLyricsPage> {
               children: [
                 if (Platform.isWindows && MediaQuery.sizeOf(context).width >= 700)
                   DesktopWindowTitleStrip(
+                    height: 44.0,
                     alwaysOnTop: uiState.alwaysOnTop,
                     onToggleAlwaysOnTop: () =>
                         unawaited(uiNotifier.toggleAlwaysOnTop()),

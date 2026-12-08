@@ -246,12 +246,14 @@ class DesktopWindowTitleStrip extends StatefulWidget {
     this.onToggleAlwaysOnTop,
     this.onCloseWindow,
     this.leading,
+    this.height = 36.0,
   });
 
   final bool alwaysOnTop;
   final VoidCallback? onToggleAlwaysOnTop;
   final VoidCallback? onCloseWindow;
   final Widget? leading;
+  final double height;
 
   @override
   State<DesktopWindowTitleStrip> createState() =>
@@ -279,11 +281,11 @@ class _DesktopWindowTitleStripState extends State<DesktopWindowTitleStrip> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return SizedBox(
-      height: 36,
+      height: widget.height,
       child: Row(
         children: [
           if (widget.leading != null) ...[
-            const SizedBox(width: 12),
+            const SizedBox(width: 16),
             widget.leading!,
             const SizedBox(width: 8),
           ],
