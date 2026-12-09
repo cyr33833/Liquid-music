@@ -163,12 +163,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final isMobileWidth =
         MediaQuery.sizeOf(context).width < LiquidNavigationShell.desktopBreakpoint;
     final topPad = mediaPad.top + 16.0;
-    final bottomPad = isMobileWidth ? mediaPad.bottom + 188.0 : 132.0;
+    final bottomPad = AppLayout.scrollBottomPadding(context);
+    final hPad = AppLayout.pageHorizontalPadding(context);
 
     return CustomScrollView(
       slivers: [
         SliverPadding(
-          padding: EdgeInsets.fromLTRB(24, topPad, 24, bottomPad),
+          padding: EdgeInsets.fromLTRB(hPad, topPad, hPad, bottomPad),
           sliver: SliverList.list(
             children: [
               Text(
@@ -247,7 +248,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       leading: GlyphIcon(
                         AppGlyphs.sidebar,
                         size: 18,
-                        color: cs.primary,
+                        color: cs.onSurfaceVariant,
                       ),
                       title: '侧边栏半透明材质',
                       trailing: Switch(
@@ -259,7 +260,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       leading: GlyphIcon(
                         AppGlyphs.minimize,
                         size: 18,
-                        color: cs.primary,
+                        color: cs.onSurfaceVariant,
                       ),
                       title: '关闭时缩小到任务栏托盘',
                       subtitle: '点击关闭按钮时隐藏至系统托盘继续播放',
@@ -280,62 +281,76 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 children: [
                   Padding(
                     padding: const EdgeInsets.all(16),
-                    child: Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 320),
-                          child: TextField(
-                            key: const ValueKey('settings_dir_input'),
-                            controller: _dirController,
-                            style: AppTextStyle.subheadline.of(context),
-                            decoration: InputDecoration(
-                              hintText: '输入或选择本地无损音乐文件夹路径',
-                              isDense: true,
-                              filled: true,
-                              fillColor: SurfaceLevel.inset.colorOf(cs),
-                              border: AppShape.input,
-                              enabledBorder: AppShape.input,
-                              focusedBorder: AppShape.input,
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 10,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final fieldMaxWidth = constraints.maxWidth < 480
+                            ? constraints.maxWidth
+                            : 320.0;
+                        return Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: fieldMaxWidth,
+                              ),
+                              child: TextField(
+                                key: const ValueKey('settings_dir_input'),
+                                controller: _dirController,
+                                style: AppTextStyle.subheadline.of(context),
+                                decoration: InputDecoration(
+                                  hintText: '输入或选择本地无损音乐文件夹路径',
+                                  isDense: true,
+                                  filled: true,
+                                  fillColor: SurfaceLevel.inset.colorOf(cs),
+                                  border: AppShape.inputBorder(cs),
+                                  enabledBorder: AppShape.inputBorder(cs),
+                                  focusedBorder: AppShape.inputBorder(
+                                    cs,
+                                    focused: true,
+                                  ),
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 10,
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
-                        ),
-                        if (Platform.isWindows || Platform.isAndroid)
-                          PrismButton(
-                            label: _pickingFolder ? '选择中...' : '浏览文件夹...',
-                            glyph: AppGlyphs.folder,
-                            onPressed: _pickingFolder ? null : _pickFolder,
-                          ),
-                        PrismButton(
-                          label: libState.isScanning ? '正在扫描...' : '添加到曲库并扫描',
-                          glyph: AppGlyphs.refresh,
-                          filled: true,
-                          onPressed: libState.isScanning
-                              ? null
-                              : () async {
-                                  final path = _dirController.text.trim();
-                                  if (path.isNotEmpty) {
-                                    await _scanPath(path);
-                                  } else if (Platform.isAndroid ||
-                                      Platform.isWindows) {
-                                    await _pickFolder();
-                                  } else {
-                                    final detected = libNotifier
-                                        .detectDefaultMusicDirectory();
-                                    if (detected != null) {
-                                      _dirController.text = detected;
-                                      await _scanPath(detected);
-                                    }
-                                  }
-                                },
-                        ),
-                      ],
+                            if (Platform.isWindows || Platform.isAndroid)
+                              PrismButton(
+                                label: _pickingFolder ? '选择中...' : '浏览文件夹...',
+                                glyph: AppGlyphs.folderSearch,
+                                onPressed: _pickingFolder ? null : _pickFolder,
+                              ),
+                            PrismButton(
+                              label: libState.isScanning
+                                  ? '正在扫描...'
+                                  : '添加到曲库并扫描',
+                              glyph: AppGlyphs.refresh,
+                              filled: true,
+                              onPressed: libState.isScanning
+                                  ? null
+                                  : () async {
+                                      final path = _dirController.text.trim();
+                                      if (path.isNotEmpty) {
+                                        await _scanPath(path);
+                                      } else if (Platform.isAndroid ||
+                                          Platform.isWindows) {
+                                        await _pickFolder();
+                                      } else {
+                                        final detected = libNotifier
+                                            .detectDefaultMusicDirectory();
+                                        if (detected != null) {
+                                          _dirController.text = detected;
+                                          await _scanPath(detected);
+                                        }
+                                      }
+                                    },
+                            ),
+                          ],
+                        );
+                      },
                     ),
                   ),
                   if (libState.scanDirectories.isEmpty)
@@ -355,7 +370,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                         leading: GlyphIcon(
                           AppGlyphs.folder,
                           size: 18,
-                          color: cs.primary,
+                          color: cs.onSurfaceVariant,
                         ),
                         title: FolderSummary.extractFolderName(dir),
                         subtitle: dir,
@@ -365,13 +380,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                             PrismIconButton(
                               glyph: AppGlyphs.refresh,
                               tooltip: '重新扫描此目录',
+                              ghost: true,
                               size: 32,
                               onPressed: () => _scanPath(dir),
                             ),
-                            const SizedBox(width: 6),
+                            const SizedBox(width: 4),
                             PrismIconButton(
                               glyph: AppGlyphs.trash,
                               tooltip: '移除目录记录',
+                              ghost: true,
                               size: 32,
                               onPressed: () {
                                 libNotifier.removeScanDirectory(dir);
@@ -404,7 +421,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     leading: GlyphIcon(
                       AppGlyphs.musicNote,
                       size: 18,
-                      color: cs.primary,
+                      color: cs.onSurfaceVariant,
                     ),
                     title: '应用版本',
                     subtitle: kAppVersionDisplay,
@@ -413,28 +430,60 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     leading: GlyphIcon(
                       AppGlyphs.equalizer,
                       size: 18,
-                      color: cs.primary,
+                      color: cs.onSurfaceVariant,
                     ),
                     title: '音频播放后端',
                     subtitle: backendName,
-                    trailing: const StatusChip(
-                      label: '已就绪',
-                      tone: StatusChipTone.success,
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        DecoratedBox(
+                          decoration: ShapeDecoration(
+                            color: cs.success,
+                            shape: AppShape.full,
+                          ),
+                          child: const SizedBox.square(dimension: 6),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          '已就绪',
+                          style: AppTextStyle.caption1.of(
+                            context,
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   PrismListRow(
                     leading: GlyphIcon(
                       AppGlyphs.sliders,
                       size: 18,
-                      color: cs.primary,
+                      color: cs.onSurfaceVariant,
                     ),
                     title: 'Rust 标签内核',
                     subtitle: 'v${rustStatus.version} · ${rustStatus.targetArch}',
-                    trailing: StatusChip(
-                      label: rustStatus.loftyReady ? 'lofty 就绪' : '离线回退',
-                      tone: rustStatus.loftyReady
-                          ? StatusChipTone.success
-                          : StatusChipTone.warning,
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        DecoratedBox(
+                          decoration: ShapeDecoration(
+                            color: rustStatus.loftyReady
+                                ? cs.success
+                                : cs.warning,
+                            shape: AppShape.full,
+                          ),
+                          child: const SizedBox.square(dimension: 6),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          rustStatus.loftyReady ? 'lofty 就绪' : '离线回退',
+                          style: AppTextStyle.caption1.of(
+                            context,
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],

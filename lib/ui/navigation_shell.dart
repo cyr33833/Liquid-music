@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart' show Theme, Tooltip;
+import 'package:flutter/material.dart' show Colors, Theme, Tooltip;
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter/widgets.dart';
 
 import '../core/window/desktop_window_controller.dart';
@@ -60,6 +61,27 @@ class MiniPlayerPreviewData {
   final String translatedLyric;
 }
 
+abstract final class AppLayout {
+  static const double desktopScrollBottomPadding = 136.0; // >= pb-28 (112dp)
+  static const double mobileScrollBottomPadding = 184.0;
+
+  static double pageHorizontalPadding(BuildContext context) {
+    return MediaQuery.sizeOf(context).width <
+            LiquidNavigationShell.desktopBreakpoint
+        ? 16.0
+        : 24.0;
+  }
+
+  static double scrollBottomPadding(BuildContext context) {
+    final mediaPad = MediaQuery.paddingOf(context);
+    final isMobile = MediaQuery.sizeOf(context).width <
+        LiquidNavigationShell.desktopBreakpoint;
+    return isMobile
+        ? mediaPad.bottom + mobileScrollBottomPadding
+        : desktopScrollBottomPadding;
+  }
+}
+
 /// Adaptive navigation shell modeled after FlClash:
 /// - Desktop (`>= 680 dp`): Collapsible sidebar rail (`chromeSurface` with
 ///   14% `onSurface` hairline divider) + integrated frameless Windows chrome
@@ -86,6 +108,8 @@ class LiquidNavigationShell extends StatelessWidget {
     this.alwaysOnTop = false,
     this.onToggleAlwaysOnTop,
     this.onCloseWindow,
+    this.hideMiniPlayer = false,
+    this.hideWindowControls = false,
     required this.body,
   }) : assert(
          miniPlayer != null ||
@@ -112,20 +136,37 @@ class LiquidNavigationShell extends StatelessWidget {
   final bool alwaysOnTop;
   final VoidCallback? onToggleAlwaysOnTop;
   final VoidCallback? onCloseWindow;
+  final bool hideMiniPlayer;
+  final bool hideWindowControls;
   final Widget body;
 
   static const double desktopBreakpoint = 680.0;
 
   Widget _resolveMiniPlayer() {
-    if (miniPlayer != null) return miniPlayer!;
-    return FloatingMiniPlayer(
-      data: miniPlayerData!,
-      onTogglePlay: onTogglePlay!,
-      onNextTrack: onNextTrack!,
-      onPreviousTrack: onPreviousTrack,
-      onToggleFavorite: onToggleFavorite,
-      onSeekFraction: onSeekFraction,
-      onTap: onOpenNowPlaying!,
+    final player =
+        miniPlayer ??
+        FloatingMiniPlayer(
+          data: miniPlayerData!,
+          onTogglePlay: onTogglePlay!,
+          onNextTrack: onNextTrack!,
+          onPreviousTrack: onPreviousTrack,
+          onToggleFavorite: onToggleFavorite,
+          onSeekFraction: onSeekFraction,
+          onTap: onOpenNowPlaying!,
+        );
+    return IgnorePointer(
+      ignoring: hideMiniPlayer,
+      child: AnimatedSlide(
+        offset: hideMiniPlayer ? const Offset(0, 0.35) : Offset.zero,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+        child: AnimatedOpacity(
+          opacity: hideMiniPlayer ? 0.0 : 1.0,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          child: player,
+        ),
+      ),
     );
   }
 
@@ -162,9 +203,11 @@ class LiquidNavigationShell extends StatelessWidget {
                       children: [
                         if (Platform.isWindows)
                           DesktopWindowTitleStrip(
+                            height: DesktopWindowTitleStrip.defaultHeight,
                             alwaysOnTop: alwaysOnTop,
                             onToggleAlwaysOnTop: onToggleAlwaysOnTop,
                             onCloseWindow: onCloseWindow,
+                            showWindowControls: !hideWindowControls,
                           ),
                         Expanded(
                           child: Stack(
@@ -210,16 +253,16 @@ class LiquidNavigationShell extends StatelessWidget {
                   child: RepaintBoundary(child: body),
                 ),
                 Positioned(
-                  left: 14,
-                  right: 14,
-                  bottom: math.max(12.0, bottomInset + 6.0),
+                  left: 12,
+                  right: 12,
+                  bottom: math.max(10.0, bottomInset + 4.0),
                   child: RepaintBoundary(
                     child: LiquidGlassGroup(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           resolvedMiniPlayer,
-                          const SizedBox(height: 10),
+                          const SizedBox(height: 8),
                           LiquidNavigationDock(
                             destinations: destinations,
                             selectedIndex: selectedIndex,
@@ -240,13 +283,18 @@ class LiquidNavigationShell extends StatelessWidget {
 }
 
 class DesktopWindowTitleStrip extends StatefulWidget {
+  static const double defaultHeight = 40.0;
+
   const DesktopWindowTitleStrip({
     super.key,
     required this.alwaysOnTop,
     this.onToggleAlwaysOnTop,
     this.onCloseWindow,
     this.leading,
-    this.height = 36.0,
+    this.height = defaultHeight,
+    this.backgroundColor = const Color(0x00000000),
+    this.showWindowControls = true,
+    this.forceLightForeground = false,
   });
 
   final bool alwaysOnTop;
@@ -254,6 +302,9 @@ class DesktopWindowTitleStrip extends StatefulWidget {
   final VoidCallback? onCloseWindow;
   final Widget? leading;
   final double height;
+  final Color backgroundColor;
+  final bool showWindowControls;
+  final bool forceLightForeground;
 
   @override
   State<DesktopWindowTitleStrip> createState() =>
@@ -280,55 +331,77 @@ class _DesktopWindowTitleStripState extends State<DesktopWindowTitleStrip> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return SizedBox(
-      height: widget.height,
-      child: Row(
-        children: [
-          if (widget.leading != null) ...[
-            const SizedBox(width: 16),
-            widget.leading!,
-            const SizedBox(width: 8),
+    return ColoredBox(
+      color: widget.backgroundColor,
+      child: SizedBox(
+        height: widget.height,
+        child: Row(
+          children: [
+            if (widget.leading != null) ...[
+              const SizedBox(width: 16),
+              widget.leading!,
+              const SizedBox(width: 8),
+            ],
+            Expanded(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onPanStart: (_) => DesktopWindowController.startDragging(),
+                onDoubleTap: () async {
+                  final next = await DesktopWindowController.toggleMaximize();
+                  if (mounted) setState(() => _maximized = next);
+                },
+                child: const SizedBox.expand(),
+              ),
+            ),
+            Visibility(
+              visible: widget.showWindowControls,
+              maintainSize: true,
+              maintainAnimation: true,
+              maintainState: true,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (widget.onToggleAlwaysOnTop != null)
+                    _WindowChromeButton(
+                      glyph: AppGlyphs.pin,
+                      tooltip: widget.alwaysOnTop ? '取消置顶' : '窗口置顶',
+                      active: widget.alwaysOnTop,
+                      forceLightForeground: widget.forceLightForeground,
+                      onPressed: widget.onToggleAlwaysOnTop!,
+                    ),
+                  _WindowChromeButton(
+                    glyph: AppGlyphs.minimize,
+                    tooltip: '最小化',
+                    forceLightForeground: widget.forceLightForeground,
+                    onPressed: DesktopWindowController.minimize,
+                  ),
+                  _WindowChromeButton(
+                    glyph: _maximized
+                        ? AppGlyphs.restore
+                        : AppGlyphs.maximize,
+                    tooltip: _maximized ? '还原' : '最大化',
+                    forceLightForeground: widget.forceLightForeground,
+                    onPressed: () async {
+                      final next =
+                          await DesktopWindowController.toggleMaximize();
+                      if (mounted) setState(() => _maximized = next);
+                    },
+                  ),
+                  _WindowChromeButton(
+                    glyph: AppGlyphs.close,
+                    tooltip: '关闭',
+                    destructive: true,
+                    colorOnHover: cs.destructive,
+                    forceLightForeground: widget.forceLightForeground,
+                    onPressed:
+                        widget.onCloseWindow ?? DesktopWindowController.close,
+                  ),
+                  const SizedBox(width: 6),
+                ],
+              ),
+            ),
           ],
-          Expanded(
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onPanStart: (_) => DesktopWindowController.startDragging(),
-              onDoubleTap: () async {
-                final next = await DesktopWindowController.toggleMaximize();
-                if (mounted) setState(() => _maximized = next);
-              },
-              child: const SizedBox.expand(),
-            ),
-          ),
-          if (widget.onToggleAlwaysOnTop != null)
-            _WindowChromeButton(
-              glyph: AppGlyphs.pin,
-              tooltip: widget.alwaysOnTop ? '取消置顶' : '窗口置顶',
-              active: widget.alwaysOnTop,
-              onPressed: widget.onToggleAlwaysOnTop!,
-            ),
-          const _WindowChromeButton(
-            glyph: AppGlyphs.minimize,
-            tooltip: '最小化',
-            onPressed: DesktopWindowController.minimize,
-          ),
-          _WindowChromeButton(
-            glyph: AppGlyphs.maximize,
-            tooltip: _maximized ? '还原' : '最大化',
-            onPressed: () async {
-              final next = await DesktopWindowController.toggleMaximize();
-              if (mounted) setState(() => _maximized = next);
-            },
-          ),
-          _WindowChromeButton(
-            glyph: AppGlyphs.close,
-            tooltip: '关闭',
-            destructive: true,
-            colorOnHover: cs.destructive,
-            onPressed: widget.onCloseWindow ?? DesktopWindowController.close,
-          ),
-          const SizedBox(width: 6),
-        ],
+        ),
       ),
     );
   }
@@ -342,6 +415,7 @@ class _WindowChromeButton extends StatefulWidget {
     this.active = false,
     this.destructive = false,
     this.colorOnHover,
+    this.forceLightForeground = false,
   });
 
   final Glyph glyph;
@@ -350,6 +424,7 @@ class _WindowChromeButton extends StatefulWidget {
   final bool active;
   final bool destructive;
   final Color? colorOnHover;
+  final bool forceLightForeground;
 
   @override
   State<_WindowChromeButton> createState() => _WindowChromeButtonState();
@@ -361,16 +436,47 @@ class _WindowChromeButtonState extends State<_WindowChromeButton> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final bg = _hovered
-        ? (widget.destructive
-              ? (widget.colorOnHover ?? cs.destructive).withValues(alpha: 0.14)
-              : cs.onSurface.opacity08)
-        : const Color(0x00000000);
-    final fg = widget.active
-        ? cs.primary
-        : (_hovered && widget.destructive
-              ? (widget.colorOnHover ?? cs.destructive)
-              : cs.onSurfaceVariant);
+    final Color bg;
+    final BorderSide borderSide;
+    final Color fg;
+
+    if (widget.forceLightForeground) {
+      bg = widget.active
+          ? Colors.white.withValues(alpha: 0.14)
+          : (_hovered
+                ? (widget.destructive
+                      ? (widget.colorOnHover ?? cs.destructive)
+                          .withValues(alpha: 0.22)
+                      : Colors.white.withValues(alpha: 0.12))
+                : const Color(0x00000000));
+      borderSide = widget.active
+          ? BorderSide(color: Colors.white.withValues(alpha: 0.12), width: 1.0)
+          : BorderSide.none;
+      fg = widget.active
+          ? Colors.white
+          : (_hovered && widget.destructive
+                ? (widget.colorOnHover ?? cs.destructive)
+                : (_hovered
+                      ? Colors.white
+                      : Colors.white.withValues(alpha: 0.78)));
+    } else {
+      bg = widget.active
+          ? cs.neutralSelectedSurface
+          : (_hovered
+                ? (widget.destructive
+                      ? (widget.colorOnHover ?? cs.destructive)
+                          .withValues(alpha: 0.14)
+                      : cs.onSurface.opacity08)
+                : const Color(0x00000000));
+      borderSide = widget.active
+          ? BorderSide(color: cs.neutralSelectedBorder, width: 1.0)
+          : BorderSide.none;
+      fg = widget.active
+          ? cs.neutralSelectedForeground
+          : (_hovered && widget.destructive
+                ? (widget.colorOnHover ?? cs.destructive)
+                : cs.onSurfaceVariant);
+    }
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -388,7 +494,7 @@ class _WindowChromeButtonState extends State<_WindowChromeButton> {
               height: 26,
               decoration: ShapeDecoration(
                 color: bg,
-                shape: AppShape.all(7),
+                shape: AppShape.all(7, side: borderSide),
               ),
               child: Center(
                 child: GlyphIcon(
@@ -570,15 +676,29 @@ class _SidebarDestinationTile extends StatelessWidget {
                   ),
                 ],
               )
-            : Center(
-                child: AnimatedGlyph(
-                  destination.glyph,
-                  filled: selected,
-                  size: 20,
-                  color: selected
-                      ? colorScheme.primary
-                      : colorScheme.onSurfaceVariant,
-                ),
+            : Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                    width: 3,
+                    height: selected ? 16 : 0,
+                    decoration: ShapeDecoration(
+                      color: colorScheme.primary,
+                      shape: AppShape.full,
+                    ),
+                  ),
+                  SizedBox(width: selected ? 6 : 0),
+                  AnimatedGlyph(
+                    destination.glyph,
+                    filled: selected,
+                    size: 20,
+                    color: selected
+                        ? colorScheme.onSurface
+                        : colorScheme.onSurfaceVariant,
+                  ),
+                ],
               ),
       ),
     );
@@ -605,7 +725,7 @@ class LiquidNavigationDock extends StatelessWidget {
     return LiquidGlassPane(
       style: LiquidGlassStyle.pill(colorScheme),
       corner: AppCorner.full,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
@@ -637,42 +757,65 @@ class _DockDestinationItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final dark = colorScheme.brightness == Brightness.dark;
     final platterColor = selected
-        ? (dark
-              ? colorScheme.surfaceContainerHighest.withValues(alpha: 0.85)
-              : colorScheme.surfaceBright.withValues(alpha: 0.92))
+        ? colorScheme.neutralSelectedSurface
         : const Color(0x00000000);
+    final platterShape = selected
+        ? AppShape.all(
+            AppCorner.full,
+            side: BorderSide(
+              color: colorScheme.neutralSelectedBorder,
+              width: 1.0,
+            ),
+          )
+        : AppShape.full;
 
     return PressSurface(
       fill: platterColor,
-      shape: AppShape.full,
+      shape: platterShape,
       look: PressLook.elastic,
-      padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 6),
+      padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 3),
       selected: selected,
-      onPressed: onTap,
+      onPressed: () {
+        if (!selected) {
+          unawaited(HapticFeedback.selectionClick());
+        }
+        onTap();
+      },
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           AnimatedGlyph(
             destination.glyph,
-            filled: true,
-            size: 20,
+            filled: selected,
+            size: 19,
             color: selected
-                ? colorScheme.primary
+                ? colorScheme.neutralSelectedForeground
                 : colorScheme.onSurfaceVariant,
           ),
-          const SizedBox(height: 3),
+          const SizedBox(height: 2),
           Text(
             destination.label,
             maxLines: 1,
+            softWrap: false,
             overflow: TextOverflow.ellipsis,
             style: AppTextStyle.caption2.of(
               context,
               emphasized: selected,
               color: selected
-                  ? colorScheme.primary
+                  ? colorScheme.neutralSelectedForeground
                   : colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 2),
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOutCubic,
+            width: selected ? 14 : 0,
+            height: 2.0,
+            decoration: ShapeDecoration(
+              color: colorScheme.primary,
+              shape: AppShape.full,
             ),
           ),
         ],
@@ -708,129 +851,150 @@ class FloatingMiniPlayer extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
 
     return LiquidGlassPane(
-      style: LiquidGlassStyle.tinted(colorScheme, data.accentColor),
-      corner: AppCorner.xl,
-      child: PressSurface(
-        shape: AppShape.xl,
-        look: PressLook.ink,
-        onPressed: onTap,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-              child: Row(
-                children: [
-                  TrackArtworkBox(
-                    seedColor: data.accentColor,
-                    artworkPath: data.artworkCachePath,
-                    size: 44,
-                    corner: AppCorner.md,
-                    isActive: data.isPlaying,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: LayoutBuilder(
-                      builder: (context, titleConstraints) {
-                        final showFormatChip = titleConstraints.maxWidth >= 220;
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    data.title,
+      style: LiquidGlassStyle.pill(colorScheme),
+      corner: AppCorner.card,
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onHorizontalDragEnd: (details) {
+          final v = details.primaryVelocity ?? 0;
+          if (v < -260) {
+            unawaited(HapticFeedback.selectionClick());
+            onNextTrack();
+          } else if (v > 260 && onPreviousTrack != null) {
+            unawaited(HapticFeedback.selectionClick());
+            onPreviousTrack!();
+          }
+        },
+        child: PressSurface(
+          shape: AppShape.card,
+          look: PressLook.ink,
+          onPressed: onTap,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              LayoutBuilder(
+                builder: (context, barConstraints) {
+                  final compactBar = barConstraints.maxWidth < 520;
+                  return Padding(
+                    padding: compactBar
+                        ? const EdgeInsets.fromLTRB(10, 8, 10, 6)
+                        : const EdgeInsets.fromLTRB(12, 10, 12, 8),
+                    child: Row(
+                      children: [
+                        TrackArtworkBox(
+                          seedColor: data.accentColor,
+                          artworkPath: data.artworkCachePath,
+                          size: compactBar ? 40 : 44,
+                          corner: AppCorner.sm,
+                          isActive: data.isPlaying,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: LayoutBuilder(
+                            builder: (context, titleConstraints) {
+                              final showFormatChip =
+                                  titleConstraints.maxWidth >= 220;
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          data.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: AppTextStyle.callout.of(
+                                            context,
+                                            emphasized: true,
+                                          ),
+                                        ),
+                                      ),
+                                      if (showFormatChip) ...[
+                                        const SizedBox(width: 6),
+                                        Flexible(
+                                          flex: 0,
+                                          child: ConstrainedBox(
+                                            constraints: const BoxConstraints(
+                                              maxWidth: 148,
+                                            ),
+                                            child: StatusChip(
+                                              label: data.formatBadge,
+                                              tone: StatusChipTone.neutral,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '${data.artist} · ${data.translatedLyric}',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: AppTextStyle.callout.of(
+                                    style: AppTextStyle.caption1.of(
                                       context,
-                                      emphasized: true,
-                                    ),
-                                  ),
-                                ),
-                                if (showFormatChip) ...[
-                                  const SizedBox(width: 6),
-                                  Flexible(
-                                    flex: 0,
-                                    child: ConstrainedBox(
-                                      constraints: const BoxConstraints(
-                                        maxWidth: 148,
-                                      ),
-                                      child: StatusChip(
-                                        label: data.formatBadge,
-                                        tone: StatusChipTone.neutral,
-                                      ),
+                                      color: colorScheme.onSurfaceVariant,
                                     ),
                                   ),
                                 ],
-                              ],
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '${data.artist} · ${data.translatedLyric}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTextStyle.caption1.of(
-                                context,
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        );
-                      },
+                              );
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        if (!compactBar && onToggleFavorite != null) ...[
+                          PrismIconButton(
+                            glyph: AppGlyphs.heart,
+                            tooltip: data.isFavorite ? '取消收藏' : '加入收藏',
+                            active: data.isFavorite,
+                            size: 32,
+                            onPressed: onToggleFavorite,
+                          ),
+                          const SizedBox(width: 4),
+                        ],
+                        if (!compactBar && onPreviousTrack != null) ...[
+                          PrismIconButton(
+                            glyph: AppGlyphs.skipPrevious,
+                            tooltip: '上一首',
+                            size: 34,
+                            onPressed: onPreviousTrack,
+                          ),
+                          const SizedBox(width: 4),
+                        ],
+                        PrismIconButton(
+                          glyph: data.isPlaying ? AppGlyphs.pause : AppGlyphs.play,
+                          tooltip: data.isPlaying ? '暂停' : '播放',
+                          filled: true,
+                          size: 38,
+                          onPressed: onTogglePlay,
+                        ),
+                        const SizedBox(width: 4),
+                        PrismIconButton(
+                          glyph: AppGlyphs.skipNext,
+                          tooltip: '下一首',
+                          size: 34,
+                          onPressed: onNextTrack,
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  if (onToggleFavorite != null) ...[
-                    PrismIconButton(
-                      glyph: AppGlyphs.heart,
-                      tooltip: data.isFavorite ? '取消收藏' : '加入收藏',
-                      filled: data.isFavorite,
-                      size: 32,
-                      onPressed: onToggleFavorite,
-                    ),
-                    const SizedBox(width: 4),
-                  ],
-                  if (onPreviousTrack != null) ...[
-                    PrismIconButton(
-                      glyph: AppGlyphs.skipPrevious,
-                      tooltip: '上一首',
-                      size: 34,
-                      onPressed: onPreviousTrack,
-                    ),
-                    const SizedBox(width: 4),
-                  ],
-                  PrismIconButton(
-                    glyph: data.isPlaying ? AppGlyphs.pause : AppGlyphs.play,
-                    tooltip: data.isPlaying ? '暂停' : '播放',
-                    filled: true,
-                    size: 38,
-                    onPressed: onTogglePlay,
-                  ),
-                  const SizedBox(width: 4),
-                  PrismIconButton(
-                    glyph: AppGlyphs.skipNext,
-                    tooltip: '下一首',
-                    size: 34,
-                    onPressed: onNextTrack,
-                  ),
-                ],
+                  );
+                },
               ),
-            ),
-            RepaintBoundary(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-                child: _SuperellipseProgressBar(
-                  progress: data.progress,
-                  color: colorScheme.primary,
-                  trackColor: colorScheme.onSurface.opacity12,
-                  onSeekFraction: onSeekFraction,
+              RepaintBoundary(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                  child: _SuperellipseProgressBar(
+                    progress: data.progress,
+                    color: colorScheme.primary,
+                    trackColor: colorScheme.onSurface.opacity12,
+                    onSeekFraction: onSeekFraction,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

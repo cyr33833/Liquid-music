@@ -1,7 +1,7 @@
 name: liquid_player
 description: High-quality cross-platform local lossless music player with Liquid Glass UI and Rust lofty core.
 publish_to: 'none'
-version: 0.3.5+8
+version: 0.3.6+9
 
 environment:
   sdk: '>=3.10.0 <4.0.0'

@@ -126,7 +126,7 @@ ColorScheme seededColorScheme({
     onErrorContainer: dark ? const Color(0xFFFFDAD6) : const Color(0xFF410002),
     surface: toneColor(surfaceTone, paperSat),
     onSurface: toneColor(dark ? 97.0 : 10.0, surfaceSat * 0.5),
-    onSurfaceVariant: toneColor(dark ? 70.0 : 42.0, surfaceSat * 0.8),
+    onSurfaceVariant: toneColor(dark ? 74.0 : 37.0, surfaceSat * 0.8),
     surfaceBright: toneColor(cardTone, paperSat),
     surfaceDim: toneColor(dimTone, surfaceSat),
     surfaceContainerLowest: toneColor(lowestTone, paperSat),
@@ -222,6 +222,33 @@ extension ColorSchemeExtension on ColorScheme {
       : surfaceContainerHighest;
 
   Color get dividerColor => onSurface.opacity14;
+
+  Color get neutralSelectedSurface => brightness == Brightness.dark
+      ? Colors.white.withValues(alpha: 0.12)
+      : surfaceBright;
+
+  Color get neutralSelectedBorder => brightness == Brightness.dark
+      ? Colors.white.withValues(alpha: 0.10)
+      : Colors.black.withValues(alpha: 0.08);
+
+  Color get neutralSelectedForeground =>
+      brightness == Brightness.dark ? Colors.white : onSurface;
+
+  Color get segmentTrackSurface => brightness == Brightness.dark
+      ? Colors.white.withValues(alpha: 0.05)
+      : Colors.black.withValues(alpha: 0.05);
+
+  Color get segmentTrackBorder => brightness == Brightness.dark
+      ? Colors.white.withValues(alpha: 0.07)
+      : Colors.black.withValues(alpha: 0.06);
+
+  Color get inputRestingBorder => brightness == Brightness.dark
+      ? Colors.white.withValues(alpha: 0.12)
+      : Colors.black.withValues(alpha: 0.12);
+
+  Color get inputFocusedBorder => brightness == Brightness.dark
+      ? Colors.white.withValues(alpha: 0.34)
+      : Colors.black.withValues(alpha: 0.34);
 
   ColorScheme get elevated {
     if (brightness != Brightness.dark) {

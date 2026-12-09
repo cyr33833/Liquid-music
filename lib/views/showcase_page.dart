@@ -56,6 +56,7 @@ class LiquidShowcaseScreen extends ConsumerWidget {
           s.sidebarExpanded,
           s.alwaysOnTop,
           s.desktopBackdropActive,
+          s.isImmersiveOverlayOpen,
         ),
       ),
     );
@@ -66,6 +67,7 @@ class LiquidShowcaseScreen extends ConsumerWidget {
       kAppDestinations.length - 1,
     );
     final desktopBackdropActive = shellState.$5;
+    final isImmersiveOverlayOpen = shellState.$6;
 
     final Widget activePage = switch (pageIndex) {
       0 => const LibraryPage(key: ValueKey('nav_page_0')),
@@ -95,6 +97,8 @@ class LiquidShowcaseScreen extends ConsumerWidget {
                 alwaysOnTop: shellState.$4,
                 onToggleAlwaysOnTop: () =>
                     unawaited(uiNotifier.toggleAlwaysOnTop()),
+                hideMiniPlayer: isImmersiveOverlayOpen,
+                hideWindowControls: isImmersiveOverlayOpen,
                 onCloseWindow: () {
                   uiNotifier.persistSettingsNow(sync: true);
                   ref
@@ -116,8 +120,8 @@ class LiquidShowcaseScreen extends ConsumerWidget {
           top:
               MediaQuery.paddingOf(context).top +
               (Platform.isWindows ? 44.0 : 12.0),
-          left: 24,
-          right: 24,
+          left: AppLayout.pageHorizontalPadding(context),
+          right: AppLayout.pageHorizontalPadding(context),
           child: const _FeedbackOverlayBanner(),
         ),
       ],

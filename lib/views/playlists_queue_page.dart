@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart'
     show
         ColorScheme,
+        Colors,
         DialogRoute,
         InputDecoration,
         Material,
@@ -63,8 +64,14 @@ class _PlaylistsAndQueuePageState
         barrierDismissible: true,
         barrierColor: Theme.of(context).colorScheme.modalScrim,
         builder: (dialogContext) {
-          return Center(
-            child: ConstrainedBox(
+          return AnimatedPadding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(dialogContext).bottom,
+            ),
+            duration: const Duration(milliseconds: 160),
+            curve: Curves.easeOutCubic,
+            child: Center(
+              child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 400),
               child: Padding(
                 padding: const EdgeInsets.all(16),
@@ -76,7 +83,7 @@ class _PlaylistsAndQueuePageState
                         type: MaterialType.transparency,
                         child: LiquidGlassPane(
                           style: LiquidGlassStyle.alert(cs),
-                          corner: AppCorner.alert,
+                          corner: AppCorner.card,
                           padding: const EdgeInsets.all(18),
                           child: Column(
                           mainAxisSize: MainAxisSize.min,
@@ -100,9 +107,12 @@ class _PlaylistsAndQueuePageState
                                 isDense: true,
                                 filled: true,
                                 fillColor: SurfaceLevel.inset.colorOf(cs),
-                                border: AppShape.input,
-                                enabledBorder: AppShape.input,
-                                focusedBorder: AppShape.input,
+                                border: AppShape.inputBorder(cs),
+                                enabledBorder: AppShape.inputBorder(cs),
+                                focusedBorder: AppShape.inputBorder(
+                                  cs,
+                                  focused: true,
+                                ),
                                 contentPadding: const EdgeInsets.symmetric(
                                   horizontal: 12,
                                   vertical: 10,
@@ -149,6 +159,7 @@ class _PlaylistsAndQueuePageState
                 ),
               ),
             ),
+            ),
           );
         },
       ),
@@ -186,15 +197,14 @@ class _PlaylistsAndQueuePageState
     final isPlaying = queueMeta.$3;
 
     final mediaPad = MediaQuery.paddingOf(context);
-    final isMobileWidth =
-        MediaQuery.sizeOf(context).width < LiquidNavigationShell.desktopBreakpoint;
     final topPad = mediaPad.top + 16.0;
-    final bottomPad = isMobileWidth ? mediaPad.bottom + 188.0 : 132.0;
+    final bottomPad = AppLayout.scrollBottomPadding(context);
+    final hPad = AppLayout.pageHorizontalPadding(context);
 
     return CustomScrollView(
       slivers: [
         SliverPadding(
-          padding: EdgeInsets.fromLTRB(24, topPad, 24, bottomPad),
+          padding: EdgeInsets.fromLTRB(hPad, topPad, hPad, bottomPad),
           sliver: SliverList.list(
             children: [
               Text(
@@ -292,11 +302,9 @@ class _PlaylistsAndQueuePageState
                     )
                   else
                     for (var i = 0; i < queue.length; i++)
-                      _buildQueueRow(
-                        context,
+                      _QueueTrackRow(
                         cs: cs,
                         index: i,
-                        total: queue.length,
                         track: queue[i],
                         isCurrent: i == currentIndex,
                         isPlaying: i == currentIndex && isPlaying,
@@ -320,53 +328,63 @@ class _PlaylistsAndQueuePageState
                 children: [
                   Padding(
                     padding: const EdgeInsets.all(16),
-                    child: Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        SizedBox(
-                          width: 260,
-                          child: TextField(
-                            key: const ValueKey('playlist_name_input'),
-                            controller: _playlistNameController,
-                            style: AppTextStyle.subheadline.of(context),
-                            decoration: InputDecoration(
-                              hintText: '输入新歌单名称（例如：深夜 Hi-Fi）',
-                              isDense: true,
-                              filled: true,
-                              fillColor: SurfaceLevel.inset.colorOf(cs),
-                              border: AppShape.input,
-                              enabledBorder: AppShape.input,
-                              focusedBorder: AppShape.input,
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 10,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final fullFieldWidth = constraints.maxWidth < 460;
+                        return Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            SizedBox(
+                              width: fullFieldWidth
+                                  ? constraints.maxWidth
+                                  : 260,
+                              child: TextField(
+                                key: const ValueKey('playlist_name_input'),
+                                controller: _playlistNameController,
+                                style: AppTextStyle.subheadline.of(context),
+                                decoration: InputDecoration(
+                                  hintText: '输入新歌单名称（例如：深夜 Hi-Fi）',
+                                  isDense: true,
+                                  filled: true,
+                                  fillColor: SurfaceLevel.inset.colorOf(cs),
+                                  border: AppShape.inputBorder(cs),
+                                  enabledBorder: AppShape.inputBorder(cs),
+                                  focusedBorder: AppShape.inputBorder(
+                                    cs,
+                                    focused: true,
+                                  ),
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 10,
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
-                        ),
-                        PrismButton(
-                          key: const ValueKey('create_playlist_btn'),
-                          label: '新建歌单',
-                          glyph: AppGlyphs.plus,
-                          filled: true,
-                          onPressed: () {
-                            final name = _playlistNameController.text.trim();
-                            if (name.isEmpty) return;
-                            final pl = libNotifier.createPlaylist(name);
-                            final active = playbackState.currentTrack;
-                            if (active != null) {
-                              libNotifier.addTrackToPlaylist(pl.id, active.id);
-                            }
-                            _playlistNameController.clear();
-                            setState(() => _expandedPlaylistId = pl.id);
-                            ref
-                                .read(appFeedbackProvider.notifier)
-                                .show('已创建歌单「${pl.name}」');
-                          },
-                        ),
-                      ],
+                            PrismButton(
+                              key: const ValueKey('create_playlist_btn'),
+                              label: '新建歌单',
+                              glyph: AppGlyphs.plus,
+                              filled: true,
+                              onPressed: () {
+                                final name = _playlistNameController.text.trim();
+                                if (name.isEmpty) return;
+                                final pl = libNotifier.createPlaylist(name);
+                                final active = playbackState.currentTrack;
+                                if (active != null) {
+                                  libNotifier.addTrackToPlaylist(pl.id, active.id);
+                                }
+                                _playlistNameController.clear();
+                                setState(() => _expandedPlaylistId = pl.id);
+                                ref
+                                    .read(appFeedbackProvider.notifier)
+                                    .show('已创建歌单「${pl.name}」');
+                              },
+                            ),
+                          ],
+                        );
+                      },
                     ),
                   ),
                   if (libState.playlists.isEmpty)
@@ -464,14 +482,16 @@ class _PlaylistsAndQueuePageState
             children: [
               PrismButton(
                 label: playbackState.repeatMode.label,
-                glyph: AppGlyphs.repeat,
-                filled: playbackState.repeatMode != RepeatMode.off,
+                glyph: playbackState.repeatMode == RepeatMode.one
+                    ? AppGlyphs.repeatOne
+                    : AppGlyphs.repeat,
+                active: playbackState.repeatMode != RepeatMode.off,
                 onPressed: playbackNotifier.cycleRepeatMode,
               ),
               PrismButton(
                 label: playbackState.isShuffle ? '随机播放: 开' : '随机播放: 关',
                 glyph: AppGlyphs.shuffle,
-                filled: playbackState.isShuffle,
+                active: playbackState.isShuffle,
                 onPressed: playbackNotifier.toggleShuffle,
               ),
             ],
@@ -528,7 +548,7 @@ class _PlaylistsAndQueuePageState
         children: [
           Row(
             children: [
-              GlyphIcon(AppGlyphs.timer, size: 18, color: cs.primary),
+              GlyphIcon(AppGlyphs.timer, size: 18, color: cs.onSurfaceVariant),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -542,7 +562,7 @@ class _PlaylistsAndQueuePageState
               if (hasTimer)
                 StatusChip(
                   label: '剩余 ${_formatCountdown(remaining)}',
-                  tone: StatusChipTone.primary,
+                  tone: StatusChipTone.neutral,
                 )
               else
                 const StatusChip(
@@ -604,101 +624,6 @@ class _PlaylistsAndQueuePageState
     );
   }
 
-  Widget _buildQueueRow(
-    BuildContext context, {
-    required ColorScheme cs,
-    required int index,
-    required int total,
-    required TrackModel track,
-    required bool isCurrent,
-    required bool isPlaying,
-    required VoidCallback onPlay,
-    required VoidCallback? onMoveUp,
-    required VoidCallback onRemove,
-  }) {
-    return PressSurface(
-      shape: AppShape.none,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      selected: isCurrent,
-      onPressed: onPlay,
-      child: Row(
-        children: [
-          SizedBox(
-            width: 24,
-            child: Text(
-              '${index + 1}',
-              style: AppTextStyle.caption1
-                  .of(
-                    context,
-                    emphasized: isCurrent,
-                    color: isCurrent ? cs.primary : cs.onSurfaceVariant,
-                  )
-                  .copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
-            ),
-          ),
-          const SizedBox(width: 8),
-          TrackArtworkBox(
-            seedColor: track.seedColor,
-            artworkPath: track.artworkCachePath,
-            size: 38,
-            corner: AppCorner.sm,
-            isActive: isPlaying,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  track.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTextStyle.headline.of(
-                    context,
-                    emphasized: true,
-                    color: isCurrent ? cs.primary : cs.onSurface,
-                  ),
-                ),
-                Text(
-                  '${track.artist} · ${track.album}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTextStyle.caption1.of(
-                    context,
-                    color: cs.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            track.formattedDuration,
-            style: AppTextStyle.caption2
-                .of(context, color: cs.onSurfaceVariant)
-                .copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
-          ),
-          if (onMoveUp != null) ...[
-            const SizedBox(width: 6),
-            PrismIconButton(
-              glyph: AppGlyphs.arrowUp,
-              tooltip: '上移一位',
-              size: 28,
-              onPressed: onMoveUp,
-            ),
-          ],
-          const SizedBox(width: 4),
-          PrismIconButton(
-            glyph: AppGlyphs.close,
-            tooltip: '移出队列',
-            size: 28,
-            onPressed: onRemove,
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildPlaylistBlock(
     BuildContext context, {
     required ColorScheme cs,
@@ -719,7 +644,7 @@ class _PlaylistsAndQueuePageState
           leading: GlyphIcon(
             AppGlyphs.playlists,
             size: 18,
-            color: cs.primary,
+            color: cs.onSurfaceVariant,
           ),
           title: playlist.name,
           subtitle: '${tracks.length} 首曲目',
@@ -731,18 +656,21 @@ class _PlaylistsAndQueuePageState
               PrismIconButton(
                 glyph: AppGlyphs.play,
                 tooltip: '播放歌单',
+                ghost: true,
                 size: 30,
                 onPressed: onPlayAll,
               ),
               PrismIconButton(
                 glyph: AppGlyphs.sliders,
                 tooltip: '重命名歌单',
+                ghost: true,
                 size: 30,
                 onPressed: onRename,
               ),
               PrismIconButton(
                 glyph: AppGlyphs.trash,
                 tooltip: '删除歌单',
+                ghost: true,
                 size: 30,
                 onPressed: onDelete,
               ),
@@ -769,7 +697,7 @@ class _PlaylistsAndQueuePageState
                       children: [
                         for (final t in tracks)
                           PressSurface(
-                            shape: AppShape.sm,
+                            shape: AppShape.control,
                             padding: const EdgeInsets.symmetric(
                               horizontal: 10,
                               vertical: 8,
@@ -798,6 +726,7 @@ class _PlaylistsAndQueuePageState
                                 PrismIconButton(
                                   glyph: AppGlyphs.close,
                                   tooltip: '从歌单移除',
+                                  ghost: true,
                                   size: 26,
                                   onPressed: () => onRemoveTrack(t.id),
                                 ),
@@ -809,6 +738,183 @@ class _PlaylistsAndQueuePageState
             ),
           ),
       ],
+    );
+  }
+}
+
+class _QueueTrackRow extends StatefulWidget {
+  const _QueueTrackRow({
+    required this.cs,
+    required this.index,
+    required this.track,
+    required this.isCurrent,
+    required this.isPlaying,
+    required this.onPlay,
+    required this.onMoveUp,
+    required this.onRemove,
+  });
+
+  final ColorScheme cs;
+  final int index;
+  final TrackModel track;
+  final bool isCurrent;
+  final bool isPlaying;
+  final VoidCallback onPlay;
+  final VoidCallback? onMoveUp;
+  final VoidCallback onRemove;
+
+  @override
+  State<_QueueTrackRow> createState() => _QueueTrackRowState();
+}
+
+class _QueueTrackRowState extends State<_QueueTrackRow> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = widget.cs;
+    final isDark = cs.brightness == Brightness.dark;
+    final viewportWidth = MediaQuery.sizeOf(context).width;
+    final isMobile =
+        viewportWidth < LiquidNavigationShell.desktopBreakpoint;
+    final showIndex = viewportWidth >= 420;
+    final showActions = _hovered || isMobile;
+    final actionSize = isMobile ? 30.0 : 28.0;
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onPlay,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          curve: Curves.easeOutCubic,
+          color: _hovered
+              ? (isDark ? Colors.white : Colors.black).withValues(alpha: 0.04)
+              : (widget.isCurrent
+                    ? (isDark ? Colors.white : Colors.black)
+                          .withValues(alpha: 0.025)
+                    : const Color(0x00000000)),
+          padding: EdgeInsets.symmetric(
+            horizontal: isMobile ? 12 : 16,
+            vertical: isMobile ? 9 : 10,
+          ),
+          child: Row(
+            children: [
+              if (widget.isCurrent) ...[
+                DecoratedBox(
+                  decoration: ShapeDecoration(
+                    color: cs.primary,
+                    shape: AppShape.full,
+                  ),
+                  child: const SizedBox(width: 3, height: 16),
+                ),
+                const SizedBox(width: 8),
+              ],
+              if (showIndex) ...[
+                SizedBox(
+                  width: 24,
+                  child: Text(
+                    '${widget.index + 1}',
+                    style: AppTextStyle.caption1
+                        .of(
+                          context,
+                          emphasized: widget.isCurrent,
+                          color: widget.isCurrent
+                              ? cs.onSurface
+                              : cs.onSurfaceVariant,
+                        )
+                        .copyWith(
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+              TrackArtworkBox(
+                seedColor: widget.track.seedColor,
+                artworkPath: widget.track.artworkCachePath,
+                size: 38,
+                corner: AppCorner.sm,
+                glassRim: true,
+                isActive: widget.isPlaying,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.track.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyle.subheadline.of(
+                        context,
+                        emphasized: true,
+                        color: cs.onSurface,
+                      ),
+                    ),
+                    Text(
+                      '${widget.track.artist} · ${widget.track.album}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyle.caption1.of(
+                        context,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                widget.track.formattedDuration,
+                style: AppTextStyle.caption2
+                    .of(context, color: cs.onSurfaceVariant)
+                    .copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+              ),
+              const SizedBox(width: 6),
+              SizedBox(
+                width: actionSize * 2 + 4,
+                child: IgnorePointer(
+                  ignoring: !showActions,
+                  child: AnimatedOpacity(
+                    opacity: showActions ? 1.0 : 0.0,
+                    duration: const Duration(milliseconds: 140),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        if (widget.onMoveUp != null)
+                          PrismIconButton(
+                            glyph: AppGlyphs.arrowUp,
+                            tooltip: '上移一位',
+                            ghost: true,
+                            size: actionSize,
+                            onPressed: widget.onMoveUp,
+                          )
+                        else
+                          SizedBox(width: actionSize),
+                        const SizedBox(width: 4),
+                        PrismIconButton(
+                          glyph: AppGlyphs.close,
+                          tooltip: '移出队列',
+                          ghost: true,
+                          size: actionSize,
+                          onPressed: widget.onRemove,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

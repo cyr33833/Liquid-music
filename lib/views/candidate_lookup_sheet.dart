@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart'
     show
@@ -30,23 +31,44 @@ Future<void> showCandidateLookupDialog(
     ref.read(metadataLookupProvider.notifier).searchCandidatesForTrack(track),
   );
 
+  final isMobileSheet =
+      Platform.isAndroid ||
+      MediaQuery.sizeOf(context).width < LiquidNavigationShell.desktopBreakpoint;
+
   await Navigator.of(context).push(
     DialogRoute<void>(
       context: context,
       barrierDismissible: true,
       barrierColor: Theme.of(context).colorScheme.modalScrim,
       builder: (dialogContext) {
-        return Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              maxWidth: 920,
-              maxHeight: 760,
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: CandidateLookupPanel(
-                initialTrack: track,
-                onClose: () => Navigator.of(dialogContext).pop(),
+        final size = MediaQuery.sizeOf(dialogContext);
+        final bottomPad = MediaQuery.paddingOf(dialogContext).bottom;
+        return AnimatedPadding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.viewInsetsOf(dialogContext).bottom,
+          ),
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeOutCubic,
+          child: Align(
+            alignment: isMobileSheet ? Alignment.bottomCenter : Alignment.center,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: 920,
+                maxHeight: isMobileSheet ? size.height * 0.88 : 760,
+              ),
+              child: Padding(
+                padding: isMobileSheet
+                    ? EdgeInsets.fromLTRB(
+                        10,
+                        12,
+                        10,
+                        math.max(10.0, bottomPad),
+                      )
+                    : const EdgeInsets.all(16),
+                child: CandidateLookupPanel(
+                  initialTrack: track,
+                  onClose: () => Navigator.of(dialogContext).pop(),
+                ),
               ),
             ),
           ),
@@ -104,16 +126,29 @@ class _VolcengineSettingsCardState
 
     return PrismSection(
       title: '火山引擎翻译 API',
-      trailing: StatusChip(
-        label: lookupState.credentials.isConfigured
-            ? '已配置 AK: ${lookupState.credentials.maskedAccessKey}'
-            : '未配置',
-        tone: lookupState.credentials.isConfigured
-            ? StatusChipTone.success
-            : StatusChipTone.neutral,
-        glyph: lookupState.credentials.isConfigured
-            ? AppGlyphs.check
-            : AppGlyphs.sparkles,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          DecoratedBox(
+            decoration: ShapeDecoration(
+              color: lookupState.credentials.isConfigured
+                  ? cs.success
+                  : cs.onSurfaceVariant.opacity38,
+              shape: AppShape.full,
+            ),
+            child: const SizedBox.square(dimension: 6),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            lookupState.credentials.isConfigured
+                ? '已配置 AK: ${lookupState.credentials.maskedAccessKey}'
+                : '未配置',
+            style: AppTextStyle.caption1.of(
+              context,
+              color: cs.onSurfaceVariant,
+            ),
+          ),
+        ],
       ),
       children: [
         Padding(
@@ -121,50 +156,67 @@ class _VolcengineSettingsCardState
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                children: [
-                  SizedBox(
-                    width: 260,
-                    child: TextField(
-                      key: const ValueKey('volc_ak_input'),
-                      controller: _akController,
-                      style: AppTextStyle.subheadline.of(context),
-                      decoration: const InputDecoration(
-                        hintText: '输入火山引擎 AccessKey ID (AK)',
-                        isDense: true,
-                        border: AppShape.input,
-                        enabledBorder: AppShape.input,
-                        focusedBorder: AppShape.input,
-                        contentPadding: EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final fieldW = constraints.maxWidth < 540
+                      ? constraints.maxWidth
+                      : 260.0;
+                  return Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    children: [
+                      SizedBox(
+                        width: fieldW,
+                        child: TextField(
+                          key: const ValueKey('volc_ak_input'),
+                          controller: _akController,
+                          style: AppTextStyle.subheadline.of(context),
+                          decoration: InputDecoration(
+                            hintText: '输入火山引擎 AccessKey ID (AK)',
+                            isDense: true,
+                            filled: true,
+                            fillColor: SurfaceLevel.inset.colorOf(cs),
+                            border: AppShape.inputBorder(cs),
+                            enabledBorder: AppShape.inputBorder(cs),
+                            focusedBorder: AppShape.inputBorder(
+                              cs,
+                              focused: true,
+                            ),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  ),
-                  SizedBox(
-                    width: 260,
-                    child: TextField(
-                      key: const ValueKey('volc_sk_input'),
-                      controller: _skController,
-                      obscureText: true,
-                      style: AppTextStyle.subheadline.of(context),
-                      decoration: const InputDecoration(
-                        hintText: '输入火山引擎 SecretAccessKey (SK)',
-                        isDense: true,
-                        border: AppShape.input,
-                        enabledBorder: AppShape.input,
-                        focusedBorder: AppShape.input,
-                        contentPadding: EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
+                      SizedBox(
+                        width: fieldW,
+                        child: TextField(
+                          key: const ValueKey('volc_sk_input'),
+                          controller: _skController,
+                          obscureText: true,
+                          style: AppTextStyle.subheadline.of(context),
+                          decoration: InputDecoration(
+                            hintText: '输入火山引擎 SecretAccessKey (SK)',
+                            isDense: true,
+                            filled: true,
+                            fillColor: SurfaceLevel.inset.colorOf(cs),
+                            border: AppShape.inputBorder(cs),
+                            enabledBorder: AppShape.inputBorder(cs),
+                            focusedBorder: AppShape.inputBorder(
+                              cs,
+                              focused: true,
+                            ),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  ),
-                ],
+                    ],
+                  );
+                },
               ),
               const SizedBox(height: 12),
               Wrap(
@@ -186,9 +238,17 @@ class _VolcengineSettingsCardState
                   ])
                     PressSurface(
                       fill: _targetLang == lang.$1
-                          ? cs.primary
+                          ? cs.neutralSelectedSurface
                           : SurfaceLevel.inset.colorOf(cs),
-                      shape: AppShape.sm,
+                      shape: _targetLang == lang.$1
+                          ? AppShape.all(
+                              AppCorner.sm,
+                              side: BorderSide(
+                                color: cs.neutralSelectedBorder,
+                                width: 1.0,
+                              ),
+                            )
+                          : AppShape.sm,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
                         vertical: 6,
@@ -200,7 +260,7 @@ class _VolcengineSettingsCardState
                           context,
                           emphasized: _targetLang == lang.$1,
                           color: _targetLang == lang.$1
-                              ? cs.onPrimary
+                              ? cs.neutralSelectedForeground
                               : cs.onSurfaceVariant,
                         ),
                       ),
@@ -216,7 +276,7 @@ class _VolcengineSettingsCardState
                     key: const ValueKey('volc_save_credentials_btn'),
                     label: '保存凭据',
                     glyph: AppGlyphs.check,
-                    filled: true,
+                    active: true,
                     onPressed: () {
                       notifier.saveVolcengineCredentials(
                         accessKeyId: _akController.text,
@@ -265,8 +325,8 @@ class _VolcengineSettingsCardState
                             : AppGlyphs.warning,
                         size: 16,
                         color: lookupState.connectivityResult!.success
-                            ? cs.primary
-                            : cs.tertiary,
+                            ? cs.success
+                            : cs.warning,
                       ),
                       const SizedBox(width: 8),
                       Expanded(
@@ -379,9 +439,13 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
   Widget build(BuildContext context) {
     final lookupState = ref.watch(metadataLookupProvider);
     final notifier = ref.read(metadataLookupProvider.notifier);
-    final cs = Theme.of(context).colorScheme;
     final track = lookupState.targetTrack ?? widget.initialTrack;
     final parsedPreview = parseLyricsSafe(lookupState.previewLyricsText);
+
+    final isMobileSheet =
+        Platform.isAndroid ||
+        MediaQuery.sizeOf(context).width <
+            LiquidNavigationShell.desktopBreakpoint;
 
     return ElevatedSurfaceTheme(
       child: Builder(
@@ -391,19 +455,31 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
             type: MaterialType.transparency,
             child: LiquidGlassPane(
               style: LiquidGlassStyle.alert(colorScheme),
-              corner: AppCorner.alert,
-              padding: const EdgeInsets.all(20),
+              corner: AppCorner.card,
+              padding: EdgeInsets.all(isMobileSheet ? 16 : 20),
               child: SingleChildScrollView(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (isMobileSheet) ...[
+                    Center(
+                      child: DecoratedBox(
+                        decoration: ShapeDecoration(
+                          color: colorScheme.onSurface.withValues(alpha: 0.22),
+                          shape: AppShape.full,
+                        ),
+                        child: const SizedBox(width: 36, height: 4),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   // Overflow-free responsive header
                   Row(
                     children: [
                       GlyphIcon(
                         AppGlyphs.sparkles,
                         size: 22,
-                        color: cs.primary,
+                        color: colorScheme.onSurfaceVariant,
                       ),
                       const SizedBox(width: 10),
                       Expanded(
@@ -500,65 +576,89 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
                   PrismCard(
                     corner: AppCorner.lg,
                     padding: const EdgeInsets.all(12),
-                    child: Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        SizedBox(
-                          width: 210,
-                          child: TextField(
-                            key: const ValueKey('candidate_query_title_input'),
-                            controller: _titleQueryController,
-                            style: AppTextStyle.subheadline.of(elevatedContext),
-                            decoration: const InputDecoration(
-                              hintText: '检索歌名',
-                              isDense: true,
-                              border: AppShape.input,
-                              enabledBorder: AppShape.input,
-                              focusedBorder: AppShape.input,
-                              contentPadding: EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 8,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final narrow = constraints.maxWidth < 500;
+                        final queryW = narrow ? constraints.maxWidth : 200.0;
+                        return Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            SizedBox(
+                              width: queryW,
+                              child: TextField(
+                                key: const ValueKey(
+                                  'candidate_query_title_input',
+                                ),
+                                controller: _titleQueryController,
+                                style: AppTextStyle.subheadline.of(
+                                  elevatedContext,
+                                ),
+                                decoration: InputDecoration(
+                                  hintText: '检索歌名',
+                                  isDense: true,
+                                  border: AppShape.inputBorder(colorScheme),
+                                  enabledBorder: AppShape.inputBorder(
+                                    colorScheme,
+                                  ),
+                                  focusedBorder: AppShape.inputBorder(
+                                    colorScheme,
+                                    focused: true,
+                                  ),
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 8,
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
-                        ),
-                        SizedBox(
-                          width: 190,
-                          child: TextField(
-                            key: const ValueKey('candidate_query_artist_input'),
-                            controller: _artistQueryController,
-                            style: AppTextStyle.subheadline.of(elevatedContext),
-                            decoration: const InputDecoration(
-                              hintText: '检索歌手',
-                              isDense: true,
-                              border: AppShape.input,
-                              enabledBorder: AppShape.input,
-                              focusedBorder: AppShape.input,
-                              contentPadding: EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 8,
+                            SizedBox(
+                              width: queryW,
+                              child: TextField(
+                                key: const ValueKey(
+                                  'candidate_query_artist_input',
+                                ),
+                                controller: _artistQueryController,
+                                style: AppTextStyle.subheadline.of(
+                                  elevatedContext,
+                                ),
+                                decoration: InputDecoration(
+                                  hintText: '检索歌手',
+                                  isDense: true,
+                                  border: AppShape.inputBorder(colorScheme),
+                                  enabledBorder: AppShape.inputBorder(
+                                    colorScheme,
+                                  ),
+                                  focusedBorder: AppShape.inputBorder(
+                                    colorScheme,
+                                    focused: true,
+                                  ),
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 8,
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
-                        ),
-                        PrismButton(
-                          key: const ValueKey('candidate_search_btn'),
-                          label: lookupState.isSearching
-                              ? '正在检索...'
-                              : '检索候选列表',
-                          glyph: AppGlyphs.search,
-                          filled: true,
-                          onPressed: () {
-                            notifier.searchCandidatesForTrack(
-                              track,
-                              customTitle: _titleQueryController.text,
-                              customArtist: _artistQueryController.text,
-                            );
-                          },
-                        ),
-                      ],
+                            PrismButton(
+                              key: const ValueKey('candidate_search_btn'),
+                              label: lookupState.isSearching
+                                  ? '正在检索...'
+                                  : '检索候选列表',
+                              glyph: AppGlyphs.search,
+                              filled: true,
+                              onPressed: () {
+                                notifier.searchCandidatesForTrack(
+                                  track,
+                                  customTitle: _titleQueryController.text,
+                                  customArtist: _artistQueryController.text,
+                                );
+                              },
+                            ),
+                          ],
+                        );
+                      },
                     ),
                   ),
 
@@ -579,7 +679,7 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
                             size: 16,
                             color: lookupState.hasError
                                 ? colorScheme.error
-                                : colorScheme.primary,
+                                : colorScheme.success,
                           ),
                           const SizedBox(width: 8),
                           Expanded(
@@ -730,7 +830,6 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
                                   ? '正在合成双语 LRC...'
                                   : '火山翻译合成双语 LRC',
                               glyph: AppGlyphs.translate,
-                              filled: true,
                               onPressed: () {
                                 notifier.translatePreviewToBilingual();
                               },
@@ -761,7 +860,7 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
                                         child: GlyphIcon(
                                           AppGlyphs.album,
                                           size: 32,
-                                          color: colorScheme.primary,
+                                          color: colorScheme.onSurfaceVariant,
                                         ),
                                       ),
                               ),
@@ -875,7 +974,7 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
 
     return PrismCard(
       key: ValueKey('lyrics_candidate_${candidate.id}'),
-      corner: AppCorner.md,
+      corner: AppCorner.control,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       isSelected: isSelected,
       onPressed: onSelect,
@@ -884,7 +983,7 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
           GlyphIcon(
             isSelected ? AppGlyphs.check : AppGlyphs.musicNote,
             size: 18,
-            color: isSelected ? cs.primary : cs.onSurfaceVariant,
+            color: isSelected ? cs.onSurface : cs.onSurfaceVariant,
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -898,7 +997,7 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
                   style: AppTextStyle.subheadline.of(
                     context,
                     emphasized: true,
-                    color: isSelected ? cs.primary : cs.onSurface,
+                    color: cs.onSurface,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -918,7 +1017,7 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
                   children: [
                     StatusChip(
                       label: candidate.source,
-                      tone: StatusChipTone.primary,
+                      tone: StatusChipTone.neutral,
                     ),
                     StatusChip(
                       label: candidate.hasSyncedLyrics ? '逐行时间轴' : '纯文本',
@@ -949,7 +1048,7 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
 
     return PrismCard(
       key: ValueKey('metadata_candidate_${candidate.id}'),
-      corner: AppCorner.md,
+      corner: AppCorner.control,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       isSelected: isSelected,
       onPressed: onSelect,
@@ -968,7 +1067,7 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
                   isSelected ? AppGlyphs.check : AppGlyphs.album,
                   size: 18,
                   color: isSelected
-                      ? cs.primary
+                      ? cs.onSurface
                       : Color(candidate.fallbackColorArgb),
                 ),
               ),
@@ -986,7 +1085,7 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
                   style: AppTextStyle.subheadline.of(
                     context,
                     emphasized: true,
-                    color: isSelected ? cs.primary : cs.onSurface,
+                    color: cs.onSurface,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -1006,7 +1105,7 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
                   children: [
                     StatusChip(
                       label: candidate.source,
-                      tone: StatusChipTone.primary,
+                      tone: StatusChipTone.neutral,
                     ),
                     StatusChip(
                       label: candidate.hasCoverArt ? '含高清封面' : '仅标签',
@@ -1035,8 +1134,15 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
     final cs = Theme.of(context).colorScheme;
     return PressSurface(
       key: key,
-      fill: selected ? cs.primaryContainer : SurfaceLevel.inset.colorOf(cs),
-      shape: AppShape.sm,
+      fill: selected
+          ? cs.neutralSelectedSurface
+          : SurfaceLevel.inset.colorOf(cs),
+      shape: selected
+          ? AppShape.all(
+              AppCorner.sm,
+              side: BorderSide(color: cs.neutralSelectedBorder, width: 1.0),
+            )
+          : AppShape.sm,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       onPressed: onTap,
       child: Row(
@@ -1045,7 +1151,9 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
           GlyphIcon(
             selected ? AppGlyphs.check : AppGlyphs.sliders,
             size: 14,
-            color: selected ? cs.onPrimaryContainer : cs.onSurfaceVariant,
+            color: selected
+                ? cs.neutralSelectedForeground
+                : cs.onSurfaceVariant,
           ),
           const SizedBox(width: 6),
           Flexible(
@@ -1056,7 +1164,9 @@ class _CandidateLookupPanelState extends ConsumerState<CandidateLookupPanel> {
               style: AppTextStyle.caption1.of(
                 context,
                 emphasized: selected,
-                color: selected ? cs.onPrimaryContainer : cs.onSurfaceVariant,
+                color: selected
+                    ? cs.neutralSelectedForeground
+                    : cs.onSurfaceVariant,
               ),
             ),
           ),

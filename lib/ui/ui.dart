@@ -1,4 +1,5 @@
 export 'color.dart';
+export 'fluid_slider.dart';
 export 'glyphs.dart';
 export 'liquid_glass.dart';
 export 'navigation_shell.dart';

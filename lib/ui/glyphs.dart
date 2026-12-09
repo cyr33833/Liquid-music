@@ -17,11 +17,13 @@ enum GlyphId {
   skipPrevious,
   shuffle,
   repeat,
+  repeatOne,
   heart,
   search,
   translate,
   sparkles,
   folder,
+  folderSearch,
   album,
   artist,
   sliders,
@@ -36,6 +38,8 @@ enum GlyphId {
   pin,
   minimize,
   maximize,
+  restore,
+  expand,
   arrowLeft,
   arrowUp,
   plus,
@@ -54,7 +58,7 @@ class Glyph {
   final bool matchTextDirection;
 
   static const double defaultSize = 22.0;
-  static const double baseStrokeWidth = 1.85;
+  static const double baseStrokeWidth = 1.65;
 }
 
 abstract final class AppGlyphs {
@@ -68,11 +72,13 @@ abstract final class AppGlyphs {
   static const Glyph skipPrevious = Glyph(GlyphId.skipPrevious);
   static const Glyph shuffle = Glyph(GlyphId.shuffle);
   static const Glyph repeat = Glyph(GlyphId.repeat);
+  static const Glyph repeatOne = Glyph(GlyphId.repeatOne);
   static const Glyph heart = Glyph(GlyphId.heart);
   static const Glyph search = Glyph(GlyphId.search);
   static const Glyph translate = Glyph(GlyphId.translate);
   static const Glyph sparkles = Glyph(GlyphId.sparkles);
   static const Glyph folder = Glyph(GlyphId.folder);
+  static const Glyph folderSearch = Glyph(GlyphId.folderSearch);
   static const Glyph album = Glyph(GlyphId.album);
   static const Glyph artist = Glyph(GlyphId.artist);
   static const Glyph sliders = Glyph(GlyphId.sliders);
@@ -90,6 +96,8 @@ abstract final class AppGlyphs {
   static const Glyph pin = Glyph(GlyphId.pin);
   static const Glyph minimize = Glyph(GlyphId.minimize);
   static const Glyph maximize = Glyph(GlyphId.maximize);
+  static const Glyph restore = Glyph(GlyphId.restore);
+  static const Glyph expand = Glyph(GlyphId.expand);
   static const Glyph arrowLeft = Glyph(
     GlyphId.arrowLeft,
     matchTextDirection: true,
@@ -201,7 +209,7 @@ class _GlyphPainter extends CustomPainter {
     canvas.save();
     canvas.scale(scale, scale);
 
-    final strokeWidth = Glyph.baseStrokeWidth + 0.35 * fill;
+    final strokeWidth = Glyph.baseStrokeWidth + 0.1 * fill;
     final strokePaint = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
@@ -380,27 +388,90 @@ class _GlyphPainter extends CustomPainter {
       case GlyphId.shuffle:
         final path = Path()
           ..moveTo(4.0, 7.5)
-          ..cubicTo(10.0, 7.5, 12.0, 16.5, 19.5, 16.5)
+          ..cubicTo(10.0, 7.5, 12.0, 16.5, 19.8, 16.5)
           ..moveTo(4.0, 16.5)
-          ..cubicTo(10.0, 16.5, 12.0, 7.5, 19.5, 7.5);
+          ..cubicTo(10.0, 16.5, 12.0, 7.5, 19.8, 7.5);
         canvas.drawPath(path, strokePaint);
-        canvas.drawLine(
-          const Offset(17.2, 5.5),
-          const Offset(19.8, 7.5),
-          strokePaint,
-        );
-        canvas.drawLine(
-          const Offset(17.2, 14.5),
-          const Offset(19.8, 16.5),
-          strokePaint,
-        );
+        final topArrow = Path()
+          ..moveTo(17.2, 5.0)
+          ..lineTo(19.8, 7.5)
+          ..lineTo(17.2, 10.0);
+        canvas.drawPath(topArrow, strokePaint);
+        final bottomArrow = Path()
+          ..moveTo(17.2, 14.0)
+          ..lineTo(19.8, 16.5)
+          ..lineTo(17.2, 19.0);
+        canvas.drawPath(bottomArrow, strokePaint);
 
       case GlyphId.repeat:
-        final rect = RSuperellipse.fromRectAndRadius(
-          const Rect.fromLTWH(4.2, 6.5, 15.6, 11.0),
-          const Radius.circular(4.2),
-        );
-        canvas.drawRSuperellipse(rect, strokePaint);
+        final topLoop = Path()
+          ..moveTo(3.0, 11.0)
+          ..lineTo(3.0, 10.0)
+          ..arcToPoint(
+            const Offset(7.0, 6.0),
+            radius: const Radius.circular(4.0),
+          )
+          ..lineTo(21.0, 6.0);
+        canvas.drawPath(topLoop, strokePaint);
+        final topChevron = Path()
+          ..moveTo(17.0, 2.5)
+          ..lineTo(21.0, 6.0)
+          ..lineTo(17.0, 9.5);
+        canvas.drawPath(topChevron, strokePaint);
+
+        final bottomLoop = Path()
+          ..moveTo(21.0, 13.0)
+          ..lineTo(21.0, 14.0)
+          ..arcToPoint(
+            const Offset(17.0, 18.0),
+            radius: const Radius.circular(4.0),
+          )
+          ..lineTo(3.0, 18.0);
+        canvas.drawPath(bottomLoop, strokePaint);
+        final bottomChevron = Path()
+          ..moveTo(7.0, 21.5)
+          ..lineTo(3.0, 18.0)
+          ..lineTo(7.0, 14.5);
+        canvas.drawPath(bottomChevron, strokePaint);
+
+      case GlyphId.repeatOne:
+        final topLoop = Path()
+          ..moveTo(3.0, 11.0)
+          ..lineTo(3.0, 10.0)
+          ..arcToPoint(
+            const Offset(7.0, 6.0),
+            radius: const Radius.circular(4.0),
+          )
+          ..lineTo(21.0, 6.0);
+        canvas.drawPath(topLoop, strokePaint);
+        final topChevron = Path()
+          ..moveTo(17.0, 2.5)
+          ..lineTo(21.0, 6.0)
+          ..lineTo(17.0, 9.5);
+        canvas.drawPath(topChevron, strokePaint);
+
+        final bottomLoop = Path()
+          ..moveTo(21.0, 13.0)
+          ..lineTo(21.0, 14.0)
+          ..arcToPoint(
+            const Offset(17.0, 18.0),
+            radius: const Radius.circular(4.0),
+          )
+          ..lineTo(3.0, 18.0);
+        canvas.drawPath(bottomLoop, strokePaint);
+        final bottomChevron = Path()
+          ..moveTo(7.0, 21.5)
+          ..lineTo(3.0, 18.0)
+          ..lineTo(7.0, 14.5);
+        canvas.drawPath(bottomChevron, strokePaint);
+
+        final oneGlyph = Path()
+          ..moveTo(10.8, 10.2)
+          ..lineTo(12.2, 9.4)
+          ..lineTo(12.2, 14.6)
+          ..moveTo(10.8, 14.6)
+          ..lineTo(13.6, 14.6);
+        canvas.drawPath(oneGlyph, strokePaint);
 
       case GlyphId.heart:
         final path = Path()
@@ -462,17 +533,44 @@ class _GlyphPainter extends CustomPainter {
         canvas.drawPath(star, strokePaint);
 
       case GlyphId.folder:
-        final folder = RSuperellipse.fromRectAndRadius(
-          const Rect.fromLTWH(3.5, 6.8, 17.0, 12.2),
-          const Radius.circular(3.0),
-        );
+        final folderPath = Path()
+          ..moveTo(2.5, 7.0)
+          ..quadraticBezierTo(2.5, 5.0, 4.5, 5.0)
+          ..lineTo(8.5, 5.0)
+          ..quadraticBezierTo(9.4, 5.0, 10.0, 5.8)
+          ..lineTo(11.3, 7.4)
+          ..quadraticBezierTo(11.9, 8.0, 12.7, 8.0)
+          ..lineTo(19.5, 8.0)
+          ..quadraticBezierTo(21.5, 8.0, 21.5, 10.0)
+          ..lineTo(21.5, 17.5)
+          ..quadraticBezierTo(21.5, 19.5, 19.5, 19.5)
+          ..lineTo(4.5, 19.5)
+          ..quadraticBezierTo(2.5, 19.5, 2.5, 17.5)
+          ..close();
         if (fill > 0.05) {
-          canvas.drawRSuperellipse(folder, fillPaint);
+          canvas.drawPath(folderPath, fillPaint);
         }
-        canvas.drawRSuperellipse(folder, strokePaint);
+        canvas.drawPath(folderPath, strokePaint);
+
+      case GlyphId.folderSearch:
+        final openFolder = Path()
+          ..moveTo(10.5, 19.5)
+          ..lineTo(4.5, 19.5)
+          ..quadraticBezierTo(2.5, 19.5, 2.5, 17.5)
+          ..lineTo(2.5, 7.0)
+          ..quadraticBezierTo(2.5, 5.0, 4.5, 5.0)
+          ..lineTo(8.5, 5.0)
+          ..quadraticBezierTo(9.4, 5.0, 10.0, 5.8)
+          ..lineTo(11.3, 7.4)
+          ..quadraticBezierTo(11.9, 8.0, 12.7, 8.0)
+          ..lineTo(19.5, 8.0)
+          ..quadraticBezierTo(21.5, 8.0, 21.5, 10.0)
+          ..lineTo(21.5, 11.2);
+        canvas.drawPath(openFolder, strokePaint);
+        canvas.drawCircle(const Offset(16.8, 16.0), 3.1, strokePaint);
         canvas.drawLine(
-          const Offset(5.5, 6.8),
-          const Offset(10.5, 6.8),
+          const Offset(19.1, 18.3),
+          const Offset(21.5, 20.7),
           strokePaint,
         );
 
@@ -494,24 +592,51 @@ class _GlyphPainter extends CustomPainter {
         canvas.drawPath(shoulders, strokePaint);
 
       case GlyphId.sliders:
+        // Top track + knob at x = 9
         canvas.drawLine(
-          const Offset(4, 7),
-          const Offset(20, 7),
+          const Offset(4.0, 7.0),
+          const Offset(7.0, 7.0),
           strokePaint,
         );
         canvas.drawLine(
-          const Offset(4, 12),
-          const Offset(20, 12),
+          const Offset(11.0, 7.0),
+          const Offset(20.0, 7.0),
+          strokePaint,
+        );
+        if (fill > 0.05) {
+          canvas.drawCircle(const Offset(9.0, 7.0), 2.0, fillPaint);
+        }
+        canvas.drawCircle(const Offset(9.0, 7.0), 2.0, strokePaint);
+        // Middle track + knob at x = 15
+        canvas.drawLine(
+          const Offset(4.0, 12.0),
+          const Offset(13.0, 12.0),
           strokePaint,
         );
         canvas.drawLine(
-          const Offset(4, 17),
-          const Offset(20, 17),
+          const Offset(17.0, 12.0),
+          const Offset(20.0, 12.0),
           strokePaint,
         );
-        canvas.drawCircle(const Offset(9, 7), 2.0, fillPaint);
-        canvas.drawCircle(const Offset(15, 12), 2.0, fillPaint);
-        canvas.drawCircle(const Offset(11, 17), 2.0, fillPaint);
+        if (fill > 0.05) {
+          canvas.drawCircle(const Offset(15.0, 12.0), 2.0, fillPaint);
+        }
+        canvas.drawCircle(const Offset(15.0, 12.0), 2.0, strokePaint);
+        // Bottom track + knob at x = 11
+        canvas.drawLine(
+          const Offset(4.0, 17.0),
+          const Offset(9.0, 17.0),
+          strokePaint,
+        );
+        canvas.drawLine(
+          const Offset(13.0, 17.0),
+          const Offset(20.0, 17.0),
+          strokePaint,
+        );
+        if (fill > 0.05) {
+          canvas.drawCircle(const Offset(11.0, 17.0), 2.0, fillPaint);
+        }
+        canvas.drawCircle(const Offset(11.0, 17.0), 2.0, strokePaint);
 
       case GlyphId.check:
         final path = Path()
@@ -654,9 +779,48 @@ class _GlyphPainter extends CustomPainter {
       case GlyphId.maximize:
         final box = RSuperellipse.fromRectAndRadius(
           const Rect.fromLTWH(6.2, 6.2, 11.6, 11.6),
-          const Radius.circular(2.6),
+          const Radius.circular(2.4),
         );
         canvas.drawRSuperellipse(box, strokePaint);
+
+      case GlyphId.restore:
+        final frontBox = RSuperellipse.fromRectAndRadius(
+          const Rect.fromLTWH(5.5, 8.5, 10.0, 10.0),
+          const Radius.circular(2.0),
+        );
+        canvas.drawRSuperellipse(frontBox, strokePaint);
+        final backPeek = Path()
+          ..moveTo(8.5, 8.5)
+          ..lineTo(8.5, 7.2)
+          ..quadraticBezierTo(8.5, 5.5, 10.2, 5.5)
+          ..lineTo(16.8, 5.5)
+          ..quadraticBezierTo(18.5, 5.5, 18.5, 7.2)
+          ..lineTo(18.5, 13.8)
+          ..quadraticBezierTo(18.5, 15.5, 16.8, 15.5)
+          ..lineTo(15.5, 15.5);
+        canvas.drawPath(backPeek, strokePaint);
+
+      case GlyphId.expand:
+        final topRight = Path()
+          ..moveTo(14.5, 3.5)
+          ..lineTo(20.5, 3.5)
+          ..lineTo(20.5, 9.5);
+        canvas.drawPath(topRight, strokePaint);
+        canvas.drawLine(
+          const Offset(20.5, 3.5),
+          const Offset(13.8, 10.2),
+          strokePaint,
+        );
+        final bottomLeft = Path()
+          ..moveTo(9.5, 20.5)
+          ..lineTo(3.5, 20.5)
+          ..lineTo(3.5, 14.5);
+        canvas.drawPath(bottomLeft, strokePaint);
+        canvas.drawLine(
+          const Offset(3.5, 20.5),
+          const Offset(10.2, 13.8),
+          strokePaint,
+        );
 
       case GlyphId.arrowLeft:
         canvas.drawLine(
@@ -775,19 +939,32 @@ class _GlyphPainter extends CustomPainter {
         canvas.drawPath(head, strokePaint);
 
       case GlyphId.lyrics:
-        final bubble = RSuperellipse.fromRectAndRadius(
-          const Rect.fromLTWH(4.0, 4.8, 16.0, 14.4),
-          const Radius.circular(3.8),
+        final captionsBox = RSuperellipse.fromRectAndRadius(
+          const Rect.fromLTWH(2.5, 5.0, 19.0, 14.0),
+          const Radius.circular(2.8),
         );
-        canvas.drawRSuperellipse(bubble, strokePaint);
+        if (fill > 0.05) {
+          canvas.drawRSuperellipse(captionsBox, fillPaint);
+        }
+        canvas.drawRSuperellipse(captionsBox, strokePaint);
         canvas.drawLine(
-          const Offset(7.5, 9.4),
-          const Offset(16.5, 9.4),
+          const Offset(6.5, 11.2),
+          const Offset(10.5, 11.2),
           strokePaint,
         );
         canvas.drawLine(
-          const Offset(7.5, 13.8),
-          const Offset(13.5, 13.8),
+          const Offset(13.5, 11.2),
+          const Offset(17.5, 11.2),
+          strokePaint,
+        );
+        canvas.drawLine(
+          const Offset(6.5, 14.8),
+          const Offset(13.2, 14.8),
+          strokePaint,
+        );
+        canvas.drawLine(
+          const Offset(15.8, 14.8),
+          const Offset(17.5, 14.8),
           strokePaint,
         );
     }

@@ -1,6 +1,6 @@
 # Liquid Player · 本地无损音乐播放器
 
-[![Version](https://img.shields.io/badge/Version-v0.3.5%20(Build%208)-0A84FF?style=flat-square)](https://github.com/cyr33833/Liquid-music/releases)
+[![Version](https://img.shields.io/badge/Version-v0.3.6%20(Build%209)-0A84FF?style=flat-square)](https://github.com/cyr33833/Liquid-music/releases)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue?style=flat-square)](LICENSE)
 [![Flutter](https://img.shields.io/badge/Flutter-3.47%2B-02569B?style=flat-square)](https://flutter.dev)
 [![Rust](https://img.shields.io/badge/Rust-lofty%20%2B%20rodio%20%2B%20symphonia-DEA584?style=flat-square)](https://www.rust-lang.org)
@@ -9,38 +9,47 @@
 
 一款从零构建的跨平台（**Windows 桌面端 + Android 移动端**）本地无损音乐播放器。采用 **Flutter + Riverpod** 构建 Liquid Glass 视觉界面，**Rust (`flutter_rust_bridge` + `lofty` + `rodio/symphonia`)** 驱动高速扫描、音频解码与 FLAC 原子写回，并在 Android 端结合 **AndroidX Media3 (`ExoPlayer` + `MediaSessionService`)** 提供后台播放与系统原生媒体通知栏。
 
-> 📦 **下载安装包**：前往 [GitHub Releases](https://github.com/cyr33833/Liquid-music/releases) 获取 Windows 便携版（`Liquid-Player-v0.3.5-windows-x64.zip`）与 Android 安装包（`Liquid-Player-v0.3.5-android.apk`）。
+> 📦 **下载安装包**：前往 [GitHub Releases](https://github.com/cyr33833/Liquid-music/releases) 获取 Windows 便携版（`Liquid-Player-v0.3.6-windows-x64.zip`）与 Android 安装包（`Liquid-Player-v0.3.6-android.apk`）。
 
 ---
 
 ## 界面预览
 
-| 本地音乐库与 Bento 概览 | 正在播放与同步双语歌词 |
+### 桌面端（Windows）
+
+| 无边框沉浸音乐库 | 全屏亚克力正在播放与双语歌词 |
 | :---: | :---: |
-| ![本地音乐库](docs/screenshots/01_library.png) | ![正在播放](docs/screenshots/02_now_playing.png) |
+| ![桌面端音乐库](docs/screenshots/01_library.png) | ![桌面端正在播放](docs/screenshots/02_now_playing.png) |
 | **Apple Music 风格沉浸全屏歌词** | **外观材质、扫描目录与引擎设置** |
-| ![全屏歌词](docs/screenshots/03_fullscreen_lyrics.png) | ![系统设置](docs/screenshots/04_settings.png) |
+| ![桌面端全屏歌词](docs/screenshots/03_fullscreen_lyrics.png) | ![桌面端系统设置](docs/screenshots/04_settings.png) |
+
+### 移动端（Android）
+
+| 音乐库与悬浮导航坞 | 移动端沉浸正在播放 | 移动端全屏居中歌词 |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/05_mobile_library.png" alt="移动端音乐库" width="260" /> | <img src="docs/screenshots/06_mobile_now_playing.png" alt="移动端正在播放" width="260" /> | <img src="docs/screenshots/07_mobile_fullscreen_lyrics.png" alt="移动端全屏歌词" width="260" /> |
 
 ---
 
 ## 核心特性
 
-1. **Liquid Glass 视觉与字体规范**
-   - **连续曲率超椭圆（Squircle）**：全项目统一采用 `RoundedSuperellipseBorder` / `RSuperellipse`，拒绝传统圆形圆角，并配备自动化测试门禁校验。
-   - **四级表面明度与动态取色**：`SurfaceLevel.page -> card -> block -> inset` 清晰视觉层级；支持专辑封面动态取色（`鲜明 Vivid / 浸染 Tinted / 柔和 Soft / 极简黑白 Mono`）与浅色/深色/跟随系统主题。
+1. **Liquid Glass 视觉克制规范与对比度保障**
+   - **连续曲率超椭圆（Squircle）**：全项目统一采用 `RoundedSuperellipseBorder` / `RSuperellipse`（控制组件 8~10 dp、卡片 16 dp），拒绝传统圆形圆角，并配备自动化测试门禁校验。
+   - **四级表面明度、动态取色与 WCAG AA 对比度**：`SurfaceLevel.page -> card -> block -> inset` 清晰视觉层级；支持专辑封面动态取色（`鲜明 Vivid / 浸染 Tinted / 柔和 Soft / 极简黑白 Mono`）与浅色/深色/跟随系统主题，次要文本与双语译文在深浅主题下均严格满足 WCAG AA（≥ 4.5:1）可读对比度；分段控件使用中性半透明选中态，克制减少大面积高饱和色块。
    - **双档界面材质**：提供「**液态玻璃**（`Standard`）」与「**纯色性能**（`None`）」两档切换，避免多层嵌套模糊开销，支持高刷新率流畅渲染。
-   - **中英混排字体 & 自绘矢量图标**：内嵌 **Google Sans Flex** 作为英文/数字主字体，中文自动回退 **微软雅黑**（Windows）与系统 CJK 无衬线字体；全站使用 24×24 网格自绘矢量图标引擎 `AppGlyphs`；Windows 与 Android 应用图标均采用透明角落连续曲率超椭圆（Squircle）白底黑音符设计。
+   - **中英混排字体 & 自绘矢量图标**：内嵌 **Google Sans Flex** 作为英文/数字主字体，中文自动回退 **微软雅黑**（Windows）与系统 CJK 无衬线字体；全站使用统一 `1.5~1.75 px` 描边粗细的 24×24 网格自绘矢量图标引擎 `AppGlyphs`；Windows 与 Android 应用图标均采用透明角落连续曲率超椭圆（Squircle）白底黑音符设计。
 
-2. **沉浸式播放器与居中纯净歌词**
-   - **跨端全屏播放与桌面亚克力透视**：Windows 桌面端与 Android 移动端统一在点击歌曲/底栏后全屏展开正在播放页；Windows 开启「液态玻璃」时自动启用原生 DWM Acrylic（`DWMSBT_TRANSIENTWINDOW` / Win10 `SetWindowCompositionAttribute` 回退）透视背景，可直接透过半透明渐变层看到并模糊映出窗口下方运行的其他桌面应用。
-   - **Apple Music / BitChord 风格全屏歌词页**：完全去除左侧时间轴，通过 `RenderAbstractViewport` 精确计算让当前播放句居中停留；支持手动滚动暂留、点击歌词行即时跳转进度，以及「双语对照 / 仅原文 / 仅译文」一键切换。
+2. **沉浸式播放器、`FluidTrackSlider` 与居中纯净歌词**
+   - **跨端全屏播放与桌面亚克力透视**：Windows 桌面端与 Android 移动端统一在点击歌曲/底栏后全屏展开正在播放页（同时自动隐藏底栏迷你播放器与底层重复窗口控制栏）；Windows 开启「液态玻璃」时自动启用原生 DWM Acrylic（`DWMSBT_TRANSIENTWINDOW` / Win10 `SetWindowCompositionAttribute` 回退）透视背景，可直接透过半透明渐变层看到并模糊映出窗口下方运行的其他桌面应用。
+   - **自适应流体进度/音量滑块（`FluidTrackSlider`）**：Apple Music / Linear 风格超细静音轨道（`3.5 dp`），指针悬停或触控拖拽时丝滑展开至 `6.0 dp` 并显现圆润滑块，移动端支持触觉反馈。
+   - **Apple Music / BitChord 风格全屏歌词页**：完全去除左侧时间轴与高亮行背后生硬底框，采用上下 `ShaderMask` 渐隐融合边缘，通过 `RenderAbstractViewport` 精确计算让当前播放句居中停留；超宽屏自动约束 `maxWidth: 896` 居中控制区，支持手动滚动暂留、点击歌词行即时跳转进度，以及「双语对照 / 仅原文 / 仅译文」一键切换。
 
-3. **跨平台无损引擎与原生通知栏**
+3. **跨平台无损引擎、移动端 Edge-to-Edge 与原生通知栏**
    - **Windows**：Rust `rodio + symphonia-all` WASAPI 无损解码播放，`main.cpp` 声明独立显卡高性能优先与自绘无边框窗口控制栏（置顶/最小化/最大化/关闭）；默认支持关闭缩小至系统托盘后台继续播放，并提供托盘左键唤醒与右键菜单（显示主窗口 / 播放暂停 / 下一首 / 退出）。
-   - **Android**：解锁系统屏幕最高刷新率；内置 `LiquidPlaybackService`（`MediaSessionService` + `ExoPlayer`），提供带专辑封面、进度拖拽与上一首/暂停播放/下一首双向同步的系统通知栏与锁屏控制。
+   - **Android / 移动端交互优化**：解锁系统屏幕最高刷新率并全面适配 Edge-to-Edge 系统栏；窄屏下采用紧凑迷你播放栏、悬浮液态玻璃导航坞，以及底部弹出式曲目快捷操作表与候选匹配面板（含快捷收藏）；内置 `LiquidPlaybackService`（`MediaSessionService` + `ExoPlayer`），提供带专辑封面、进度拖拽与上一首/暂停播放/下一首双向同步的系统通知栏与锁屏控制。
 
-4. **严格目录隔离扫描、一键随机与全量设置记忆**
-   - 支持 `FLAC / WAV / MP3 / AAC / M4A / OGG / OPUS` 递归扫描、封面提取缓存与 7 维浏览（歌曲、专辑、歌手多艺人拆分、流派、文件夹、收藏、最近播放）；曲库顶部与分类列表内置「**全部播放**」与「**随机播放**」双快捷入口。
+4. **无边框轻量曲库、交互式统计与全量设置记忆**
+   - 支持 `FLAC / WAV / MP3 / AAC / M4A / OGG / OPUS` 递归扫描、封面提取缓存与 7 维浏览（歌曲、专辑、歌手多艺人拆分、流派、文件夹、收藏、最近播放）；桌面端去除冗余 Bento/Hero 卡片，改为无边框清晰列表行与悬停显现快捷操作；听歌统计看板支持交互式播放曲线悬停提示与 Hi-Fi 无损规格摘要；曲库顶部与分类列表内置「**全部播放**」与「**随机播放**」双快捷入口。
    - **防全盘误扫隔离**：Android 禁止选择内部存储/SD 卡根目录、Windows 禁止选择磁盘根目录（`C:\`、`D:\`），并采用目录边界校验严格隔离扫描范围。
    - **全量设置持久化 & 原子化断点续播**：通过 `UiSettingsStore`（`liquid_ui_settings.json`）持久化主题外观、界面材质、配色风格、侧边栏展开与半透明、窗口置顶、歌词显示模式，重启自动还原；`PlaybackStateStore` 同步保存上次曲目、毫秒进度、音量、无缝播放、淡入淡出及循环/随机/倍速状态。
 
@@ -56,7 +65,7 @@
 ```text
 liquid_player/
 ├── README.md                                  # 项目总览、目录说明与使用指南
-├── pubspec.yaml                               # Flutter 工程配置、依赖声明、GoogleSans 字体资源与版本号 (0.3.5+8)
+├── pubspec.yaml                               # Flutter 工程配置、依赖声明、GoogleSans 字体资源与版本号 (0.3.6+9)
 ├── analysis_options.yaml                      # Dart 静态分析入口配置
 ├── lint_options.yaml                          # 项目严格代码规范规则（单引号、尾逗号、返回类型等）
 ├── .gitignore                                 # Git 忽略规则（忽略 build/、dist/、references/、.dart_tool/ 等）
@@ -99,18 +108,19 @@ liquid_player/
 │   │   ├── glyphs.dart                        # 24x24 dp 自绘矢量图标引擎（AppGlyphs / GlyphIcon / AnimatedGlyph）
 │   │   ├── liquid_glass.dart                  # 液态玻璃 / 纯色降级渲染容器与性能优化宿主
 │   │   ├── press_surface.dart                 # 统一按压态、卡片、按钮、状态标签与纯净专辑封面组件 TrackArtworkBox
+│   │   ├── fluid_slider.dart                  # 悬停/拖拽自适应展开的流体进度与音量滑块 FluidTrackSlider
 │   │   └── navigation_shell.dart              # 桌面侧边栏 + 无边框标题条 + 移动端悬浮胶囊导航与迷你播放栏
 │   ├── views/                                 # 应用主页面与弹窗视图
 │   │   ├── showcase_page.dart                 # 主导航外壳绑定、迷你播放栏连接与反馈胶囊叠加层
-│   │   ├── library_page.dart                  # 本地音乐库主视图（Hero 卡片、7 维分类、检索排序与分类下钻）
+│   │   ├── library_page.dart                  # 本地音乐库主视图（无边框列表行、悬停操作、7 维分类、检索排序与分类下钻）
 │   │   ├── playlists_queue_page.dart          # 播放队列拖拽重排、自建歌单管理、Gapless/Crossfade 与睡眠定时器
-│   │   ├── stats_page.dart                    # 听歌统计看板（无损纯度、高频曲目/歌手/专辑榜单）
+│   │   ├── stats_page.dart                    # 听歌统计看板（交互式播放曲线悬停提示、无损 Hi-Fi 规格与榜单）
 │   │   ├── settings_page.dart                 # 外观材质、扫描目录管理、火山引擎密钥配置、版本与后端状态
 │   │   ├── now_playing_modal.dart             # 全屏沉浸正在播放页（桌面端含双栏歌词与原生 DWM Acrylic 透视背景）
 │   │   ├── fullscreen_lyrics_page.dart        # Apple Music / BitChord 风格暗色氛围全屏纯净歌词页
 │   │   └── candidate_lookup_sheet.dart        # 候选歌词/封面对比、双语翻译预览与 FLAC 原子注入弹窗
 │   └── widgets/                               # 通用业务组件
-│       └── bilingual_lyrics_view.dart         # 无时间轴、自动居中对齐且支持触摸暂停跟随的双语歌词滚动视图
+│       └── bilingual_lyrics_view.dart         # 无时间轴、ShaderMask 渐隐、无背景框居中自动滚屏双语歌词视图
 │
 ├── packages/rust_core/                        # Rust 原生核心库与 flutter_rust_bridge 2.13 绑定
 │   ├── pubspec.yaml                           # rust_core Dart 子包配置
@@ -156,7 +166,7 @@ liquid_player/
 │   ├── FEATURE_SPEC.md                        # 产品功能规格文档
 │   ├── ARCHITECTURE.md                        # 系统架构与安全写回设计文档
 │   ├── BUILD_GUIDE.md                         # 环境搭建与构建手册
-│   └── screenshots/                           # README 展示截图（01_library ~ 04_settings）
+│   └── screenshots/                           # README 展示截图（01~04 桌面端，05~07 移动端）
 │
 ├── test/                                      # 自动化测试套件
 │   ├── lint/superellipse_corners_test.dart    # 超椭圆圆角与自定义矢量图标强制门禁测试
@@ -165,6 +175,7 @@ liquid_player/
 │   ├── phase3_player_features_and_lyrics_test.dart # 歌单管理、多歌手拆分、LRC 解析与统计视图测试
 │   ├── phase4_lookup_translation_and_flac_atomic_test.dart # 火山签名、候选映射与 FLAC 原子写回测试
 │   ├── phase5_performance_and_regression_test.dart # 120 Hz 查找性能基准与全页签渲染回归测试
+│   ├── ui_baseline_regression_test.dart       # 视觉基线、WCAG AA 对比度与移动端多分辨率回归测试
 │   └── bugfix_regression_test.dart            # 多页导航、断点续播重启恢复与目录隔离回归测试
 │
 ├── .agents/skills/ui-work/SKILL.md            # 项目级 UI 规范工作指引

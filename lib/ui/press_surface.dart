@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart' show ColorScheme, Colors, Theme;
+import 'package:flutter/material.dart' show ColorScheme, Colors, Theme, Tooltip;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -15,6 +15,7 @@ enum PressLook {
   ink,
   tint,
   elastic,
+  tactile,
   none,
 }
 
@@ -104,6 +105,13 @@ class _PressSurfaceState extends State<PressSurface> {
       } else if (_hovered) {
         overlayColor = colorScheme.onSurface.opacity04;
       }
+    } else if (_interactive &&
+        widget.look == PressLook.tactile &&
+        _hovered) {
+      overlayColor = baseFill.a == 0
+          ? (dark ? Colors.white : colorScheme.onSurface)
+              .withValues(alpha: 0.08)
+          : colorScheme.onSurface.opacity04;
     } else if (_interactive && widget.look == PressLook.tint && _pressed && dark) {
       overlayColor = Colors.white.opacity20;
     }
@@ -133,6 +141,13 @@ class _PressSurfaceState extends State<PressSurface> {
         duration: const Duration(milliseconds: 200),
         curve: Curves.easeInOut,
         opacity: _pressed ? 0.75 : 1.0,
+        child: content,
+      );
+    } else if (_interactive && widget.look == PressLook.tactile) {
+      content = AnimatedScale(
+        scale: _pressed ? 0.95 : 1.0,
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOutCubic,
         child: content,
       );
     } else if (_interactive && widget.look == PressLook.elastic) {
@@ -192,7 +207,7 @@ class _PressSurfaceState extends State<PressSurface> {
 class PrismCard extends StatelessWidget {
   const PrismCard({
     super.key,
-    this.corner = AppCorner.lg,
+    this.corner = AppCorner.card,
     this.shape,
     this.padding = const EdgeInsets.all(16),
     this.onPressed,
@@ -331,7 +346,7 @@ class PrismSection extends StatelessWidget {
           ),
         SuperellipseBox(
           color: cardLevel.colorOf(colorScheme),
-          corner: AppCorner.xl,
+          corner: AppCorner.card,
           shadows: cardLevel == SurfaceLevel.card
               ? AppShadows.card(context)
               : const [],
@@ -388,6 +403,9 @@ class PrismListRow extends StatelessWidget {
     final wellLevel = context.raisedSurfaceLevel;
 
     return PressSurface(
+      fill: isSelected
+          ? colorScheme.neutralSelectedSurface
+          : const Color(0x00000000),
       shape: AppShape.none,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       onPressed: onPressed,
@@ -419,9 +437,7 @@ class PrismListRow extends StatelessWidget {
                   style: AppTextStyle.body.of(
                     context,
                     emphasized: isSelected,
-                    color: isSelected
-                        ? colorScheme.primary
-                        : colorScheme.onSurface,
+                    color: colorScheme.onSurface,
                   ),
                 ),
                 if (subtitle != null) ...[
@@ -447,7 +463,7 @@ class PrismListRow extends StatelessWidget {
             GlyphIcon(
               AppGlyphs.check,
               size: 18,
-              color: colorScheme.primary,
+              color: colorScheme.onSurface,
             ),
           ],
         ],
@@ -456,8 +472,9 @@ class PrismListRow extends StatelessWidget {
   }
 }
 
-/// Connected choice segment bar where the active segment fills with solid
-/// `primary` + `onPrimary` and unselected segments sit at `block` level.
+/// Connected choice segment bar where the active segment uses a neutral
+/// translucent surface (`bg-white/12` + `border-white/10` in dark mode,
+/// lifted neutral bright surface in light mode) instead of high-saturation accent.
 class ConnectedSegmentBar<T> extends StatelessWidget {
   const ConnectedSegmentBar({
     super.key,
@@ -497,9 +514,13 @@ class ConnectedSegmentBar<T> extends StatelessWidget {
     );
 
     return SuperellipseBox(
-      color: containerLevel.colorOf(colorScheme),
-      corner: AppCorner.md,
-      padding: const EdgeInsets.all(4),
+      color: colorScheme.segmentTrackSurface,
+      borderSide: BorderSide(
+        color: colorScheme.segmentTrackBorder,
+        width: 1.0,
+      ),
+      corner: AppCorner.control,
+      padding: const EdgeInsets.all(3),
       child: SurfaceScope(
         level: containerLevel,
         child: scrollable
@@ -518,12 +539,37 @@ class ConnectedSegmentBar<T> extends StatelessWidget {
     ColorScheme colorScheme,
   ) {
     final isChosen = item == selected;
+    final dark = colorScheme.brightness == Brightness.dark;
     final glyph = glyphBuilder?.call(item);
+    final selectedFg = colorScheme.neutralSelectedForeground;
+    final unselectedFg = colorScheme.onSurfaceVariant;
+    final itemShape = isChosen
+        ? AppShape.all(
+            7.5,
+            side: BorderSide(
+              color: colorScheme.neutralSelectedBorder,
+              width: 1.0,
+            ),
+          )
+        : AppShape.all(7.5);
+    final itemShadows = (isChosen && !dark)
+        ? [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.06),
+              blurRadius: 4,
+              offset: const Offset(0, 1),
+            ),
+          ]
+        : const <BoxShadow>[];
+
     return PressSurface(
-      fill: isChosen ? colorScheme.primary : const Color(0x00000000),
-      shape: AppShape.all(AppCorner.concentric(inner: AppCorner.sm, inset: 4)),
+      fill: isChosen
+          ? colorScheme.neutralSelectedSurface
+          : const Color(0x00000000),
+      shape: itemShape,
+      shadows: itemShadows,
       look: isChosen ? PressLook.none : PressLook.ink,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
       selected: isChosen,
       onPressed: () => onChanged(item),
       child: Row(
@@ -535,9 +581,7 @@ class ConnectedSegmentBar<T> extends StatelessWidget {
               glyph,
               filled: isChosen,
               size: 16,
-              color: isChosen
-                  ? colorScheme.onPrimary
-                  : colorScheme.onSurfaceVariant,
+              color: isChosen ? selectedFg : unselectedFg,
             ),
             const SizedBox(width: 6),
           ],
@@ -549,9 +593,7 @@ class ConnectedSegmentBar<T> extends StatelessWidget {
               style: AppTextStyle.subheadline.of(
                 context,
                 emphasized: isChosen,
-                color: isChosen
-                    ? colorScheme.onPrimary
-                    : colorScheme.onSurface,
+                color: isChosen ? selectedFg : unselectedFg,
               ),
             )
           else
@@ -563,9 +605,7 @@ class ConnectedSegmentBar<T> extends StatelessWidget {
                 style: AppTextStyle.subheadline.of(
                   context,
                   emphasized: isChosen,
-                  color: isChosen
-                      ? colorScheme.onPrimary
-                      : colorScheme.onSurface,
+                  color: isChosen ? selectedFg : unselectedFg,
                 ),
               ),
             ),
@@ -575,13 +615,15 @@ class ConnectedSegmentBar<T> extends StatelessWidget {
   }
 }
 
-/// Pill or circle glass/tonal button.
+/// Action button (`rounded-lg` 10dp). `filled: true` is reserved strictly for
+/// primary CTAs; `active: true` renders a neutral translucent selected state.
 class PrismButton extends StatelessWidget {
   const PrismButton({
     super.key,
     required this.label,
     this.glyph,
     this.filled = false,
+    this.active = false,
     this.glass = false,
     this.onPressed,
   });
@@ -589,16 +631,30 @@ class PrismButton extends StatelessWidget {
   final String label;
   final Glyph? glyph;
   final bool filled;
+  final bool active;
   final bool glass;
   final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final fgColor = filled ? colorScheme.onPrimary : colorScheme.onSurface;
+    final fgColor = filled
+        ? colorScheme.onPrimary
+        : (active ? colorScheme.neutralSelectedForeground : colorScheme.onSurface);
     final fill = filled
         ? colorScheme.primary
-        : context.raisedSurfaceLevel.colorOf(colorScheme);
+        : (active
+              ? colorScheme.neutralSelectedSurface
+              : context.raisedSurfaceLevel.colorOf(colorScheme));
+    final shape = (!filled && active)
+        ? AppShape.all(
+            AppCorner.control,
+            side: BorderSide(
+              color: colorScheme.neutralSelectedBorder,
+              width: 1.0,
+            ),
+          )
+        : AppShape.control;
 
     final inner = Row(
       mainAxisSize: MainAxisSize.min,
@@ -608,7 +664,7 @@ class PrismButton extends StatelessWidget {
             glyph!,
             size: 18,
             color: fgColor,
-            fill: filled ? 1.0 : 0.0,
+            fill: (filled || active) ? 1.0 : 0.0,
           ),
           const SizedBox(width: 8),
         ],
@@ -625,12 +681,12 @@ class PrismButton extends StatelessWidget {
 
     if (glass && LiquidGlassScope.isEnabledOf(context) && !filled) {
       return PressSurface(
-        shape: AppShape.full,
+        shape: AppShape.control,
         look: PressLook.elastic,
         onPressed: onPressed,
         child: LiquidGlassPane(
           style: LiquidGlassStyle.regular(colorScheme),
-          corner: AppCorner.full,
+          corner: AppCorner.control,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           child: inner,
         ),
@@ -639,9 +695,10 @@ class PrismButton extends StatelessWidget {
 
     return PressSurface(
       fill: fill,
-      shape: AppShape.full,
+      shape: shape,
       look: PressLook.tint,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      selected: active,
       onPressed: onPressed,
       child: inner,
     );
@@ -654,64 +711,158 @@ class PrismIconButton extends StatelessWidget {
     required this.glyph,
     required this.tooltip,
     this.filled = false,
+    this.active = false,
+    this.ghost = false,
+    this.showActiveDot = false,
+    this.circular = false,
     this.glass = false,
     this.size = 40.0,
+    this.foregroundColor,
+    this.activeForegroundColor,
+    this.shadows = const [],
+    this.look = PressLook.tactile,
     this.onPressed,
   });
 
   final Glyph glyph;
   final String tooltip;
   final bool filled;
+  final bool active;
+  final bool ghost;
+  final bool showActiveDot;
+  final bool circular;
   final bool glass;
   final double size;
+  final Color? foregroundColor;
+  final Color? activeForegroundColor;
+  final List<BoxShadow> shadows;
+  final PressLook look;
   final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final fgColor = filled ? colorScheme.onPrimary : colorScheme.onSurface;
-    final fill = filled
-        ? colorScheme.primary
-        : context.raisedSurfaceLevel.colorOf(colorScheme);
+    final Color fgColor;
+    final Color fill;
 
-    final iconWidget = Center(
-      child: GlyphIcon(
-        glyph,
-        size: size * 0.50,
-        color: fgColor,
-        fill: filled ? 1.0 : 0.0,
-        semanticLabel: tooltip,
-      ),
+    if (filled) {
+      fill = colorScheme.primary;
+      fgColor = colorScheme.onPrimary;
+    } else if (ghost) {
+      fill = const Color(0x00000000);
+      if (active) {
+        fgColor = activeForegroundColor ??
+            (showActiveDot
+                ? colorScheme.primary
+                : colorScheme.neutralSelectedForeground);
+      } else {
+        fgColor = foregroundColor ?? colorScheme.onSurfaceVariant;
+      }
+    } else {
+      fill = active
+          ? colorScheme.neutralSelectedSurface
+          : context.raisedSurfaceLevel.colorOf(colorScheme);
+      fgColor = active
+          ? (activeForegroundColor ?? colorScheme.neutralSelectedForeground)
+          : (foregroundColor ?? colorScheme.onSurface);
+    }
+
+    final corner = size <= 34 ? AppCorner.sm : AppCorner.control;
+    final isRound = filled || circular;
+    final OutlinedBorder shape = isRound
+        ? AppShape.full
+        : ((!filled && !ghost && active)
+              ? AppShape.all(
+                  corner,
+                  side: BorderSide(
+                    color: colorScheme.neutralSelectedBorder,
+                    width: 1.0,
+                  ),
+                )
+              : AppShape.all(corner));
+
+    final glyphChild = GlyphIcon(
+      glyph,
+      size: size * 0.50,
+      color: fgColor,
+      fill: (filled || (active && !showActiveDot)) ? 1.0 : 0.0,
+      semanticLabel: tooltip,
     );
 
+    final Widget iconWidget;
+    if (showActiveDot) {
+      final dotColor = activeForegroundColor ?? colorScheme.primary;
+      iconWidget = Stack(
+        alignment: Alignment.center,
+        children: [
+          glyphChild,
+          Positioned(
+            bottom: 2,
+            child: AnimatedOpacity(
+              opacity: active ? 1.0 : 0.0,
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
+              child: AnimatedScale(
+                scale: active ? 1.0 : 0.4,
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+                child: DecoratedBox(
+                  decoration: ShapeDecoration(
+                    color: dotColor,
+                    shape: AppShape.full,
+                  ),
+                  child: const SizedBox.square(dimension: 4),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    } else {
+      iconWidget = Center(child: glyphChild);
+    }
+
+    Widget button;
     if (glass && LiquidGlassScope.isEnabledOf(context) && !filled) {
-      return PressSurface(
-        shape: AppShape.full,
+      button = PressSurface(
+        shape: isRound ? AppShape.full : AppShape.all(corner),
         look: PressLook.elastic,
+        shadows: shadows,
         semanticLabel: tooltip,
         onPressed: onPressed,
         child: SizedBox.square(
           dimension: size,
           child: LiquidGlassPane(
             style: LiquidGlassStyle.regular(colorScheme),
-            corner: AppCorner.full,
+            corner: isRound ? AppCorner.full : corner,
             child: iconWidget,
           ),
         ),
       );
+    } else {
+      button = PressSurface(
+        fill: fill,
+        shape: shape,
+        look: look,
+        shadows: shadows,
+        semanticLabel: tooltip,
+        selected: active,
+        onPressed: onPressed,
+        child: SizedBox.square(
+          dimension: size,
+          child: iconWidget,
+        ),
+      );
     }
 
-    return PressSurface(
-      fill: fill,
-      shape: AppShape.full,
-      look: PressLook.tint,
-      semanticLabel: tooltip,
-      onPressed: onPressed,
-      child: SizedBox.square(
-        dimension: size,
-        child: iconWidget,
-      ),
-    );
+    if (tooltip.isNotEmpty && Overlay.maybeOf(context) != null) {
+      return Tooltip(
+        message: tooltip,
+        waitDuration: const Duration(milliseconds: 450),
+        child: button,
+      );
+    }
+    return button;
   }
 }
 
@@ -744,7 +895,10 @@ class StatusChip extends StatelessWidget {
           SurfaceLevel.inset.colorOf(cs),
           cs.onSurfaceVariant,
         ),
-      StatusChipTone.primary => (cs.primaryContainer, cs.onPrimaryContainer),
+      StatusChipTone.primary => (
+          cs.neutralSelectedSurface,
+          cs.neutralSelectedForeground,
+        ),
       StatusChipTone.success => (cs.successContainer, cs.onSuccessContainer),
       StatusChipTone.warning => (cs.warningContainer, cs.onWarningContainer),
       StatusChipTone.error => (cs.errorContainer, cs.onErrorContainer),
@@ -752,8 +906,8 @@ class StatusChip extends StatelessWidget {
 
     return SuperellipseBox(
       color: bg,
-      corner: AppCorner.sm,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      corner: AppCorner.full,
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -795,6 +949,8 @@ class TrackArtworkBox extends StatelessWidget {
     this.corner,
     this.glyph = AppGlyphs.musicNote,
     this.isActive = false,
+    this.glassRim = false,
+    this.shadows = const [],
   });
 
   static final Map<String, bool> _existsCache = <String, bool>{};
@@ -816,14 +972,18 @@ class TrackArtworkBox extends StatelessWidget {
   final double? corner;
   final Glyph glyph;
   final bool isActive;
+  final bool glassRim;
+  final List<BoxShadow> shadows;
 
   @override
   Widget build(BuildContext context) {
     final resolvedCorner = corner ?? AppCorner.fit(size);
     final shape = AppShape.all(resolvedCorner);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final path = artworkPath;
+    Widget artwork;
     if (path != null && path.isNotEmpty && _fileExistsCached(path)) {
-      return SizedBox.square(
+      artwork = SizedBox.square(
         dimension: size,
         child: ClipPath(
           clipper: ShapeBorderClipper(
@@ -832,7 +992,10 @@ class TrackArtworkBox extends StatelessWidget {
           ),
           child: Image.file(
             File(path),
+            width: size,
+            height: size,
             fit: BoxFit.cover,
+            alignment: Alignment.center,
             gaplessPlayback: true,
             cacheWidth: (size * 2).round().clamp(64, 600),
             errorBuilder: (_, _, _) {
@@ -842,8 +1005,37 @@ class TrackArtworkBox extends StatelessWidget {
           ),
         ),
       );
+    } else {
+      artwork = _fallback(shape);
     }
-    return _fallback(shape);
+
+    if (glassRim) {
+      artwork = DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: ShapeDecoration(
+          shape: AppShape.all(
+            resolvedCorner,
+            side: BorderSide(
+              color: (isDark ? Colors.white : Colors.black).withValues(
+                alpha: isDark ? 0.16 : 0.09,
+              ),
+              width: 1.0,
+              strokeAlign: BorderSide.strokeAlignInside,
+            ),
+          ),
+        ),
+        child: artwork,
+      );
+    }
+
+    if (shadows.isNotEmpty) {
+      artwork = DecoratedBox(
+        decoration: ShapeDecoration(shape: shape, shadows: shadows),
+        child: artwork,
+      );
+    }
+
+    return artwork;
   }
 
   Widget _fallback(OutlinedBorder shape) {

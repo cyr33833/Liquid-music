@@ -113,6 +113,8 @@ class AppUiState {
     this.lyricsDisplayMode = LyricsDisplayMode.bilingual,
     this.customSeedColorOverride,
     this.desktopBackdropActive = false,
+    this.immersiveOverlayCount = 0,
+    this.fullscreenLyricsOpen = false,
   });
 
   final LiquidGlassMode glassMode;
@@ -128,6 +130,10 @@ class AppUiState {
   final LyricsDisplayMode lyricsDisplayMode;
   final Color? customSeedColorOverride;
   final bool desktopBackdropActive;
+  final int immersiveOverlayCount;
+  final bool fullscreenLyricsOpen;
+
+  bool get isImmersiveOverlayOpen => immersiveOverlayCount > 0;
 
   DemoTrackSpec get activeTrack =>
       kDemoLosslessTracks[activeTrackIndex % kDemoLosslessTracks.length];
@@ -155,6 +161,8 @@ class AppUiState {
     Color? customSeedColorOverride,
     bool clearCustomSeed = false,
     bool? desktopBackdropActive,
+    int? immersiveOverlayCount,
+    bool? fullscreenLyricsOpen,
   }) {
     return AppUiState(
       glassMode: glassMode ?? this.glassMode,
@@ -174,6 +182,10 @@ class AppUiState {
           : (customSeedColorOverride ?? this.customSeedColorOverride),
       desktopBackdropActive:
           desktopBackdropActive ?? this.desktopBackdropActive,
+      immersiveOverlayCount:
+          immersiveOverlayCount ?? this.immersiveOverlayCount,
+      fullscreenLyricsOpen:
+          fullscreenLyricsOpen ?? this.fullscreenLyricsOpen,
     );
   }
 }
@@ -272,6 +284,24 @@ class AppUiNotifier extends Notifier<AppUiState> {
   void setDesktopBackdropActive(bool active) {
     if (state.desktopBackdropActive == active) return;
     state = state.copyWith(desktopBackdropActive: active);
+  }
+
+  void pushImmersiveOverlay({bool isFullscreenLyrics = false}) {
+    state = state.copyWith(
+      immersiveOverlayCount: state.immersiveOverlayCount + 1,
+      fullscreenLyricsOpen:
+          isFullscreenLyrics ? true : state.fullscreenLyricsOpen,
+    );
+  }
+
+  void popImmersiveOverlay({bool isFullscreenLyrics = false}) {
+    final nextCount = (state.immersiveOverlayCount - 1).clamp(0, 99);
+    state = state.copyWith(
+      immersiveOverlayCount: nextCount,
+      fullscreenLyricsOpen: (isFullscreenLyrics || nextCount == 0)
+          ? false
+          : state.fullscreenLyricsOpen,
+    );
   }
 
   void setGlassMode(LiquidGlassMode mode) {

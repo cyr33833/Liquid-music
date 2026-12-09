@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart'
     show
         ColorScheme,
+        Colors,
         DialogRoute,
         InputDecoration,
         Material,
@@ -22,7 +24,6 @@ import '../providers/playback_provider.dart';
 import '../providers/theme_provider.dart';
 import '../ui/ui.dart';
 import 'candidate_lookup_sheet.dart';
-import 'now_playing_modal.dart';
 
 /// Flagship FlClash Bento Library & Explorer Page:
 /// - Clean Hero Now Playing card + Library Overview card
@@ -228,17 +229,36 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
 
   Future<void> _showTrackQuickMenu(TrackModel track) async {
     final playlists = ref.read(libraryProvider).playlists;
+    final isMobileSheet =
+        Platform.isAndroid ||
+        MediaQuery.sizeOf(context).width <
+            LiquidNavigationShell.desktopBreakpoint;
     await Navigator.of(context).push(
       DialogRoute<void>(
         context: context,
         barrierDismissible: true,
         barrierColor: Theme.of(context).colorScheme.modalScrim,
         builder: (dialogContext) {
-          return Center(
+          final size = MediaQuery.sizeOf(dialogContext);
+          final bottomPad = MediaQuery.paddingOf(dialogContext).bottom;
+          return Align(
+            alignment: isMobileSheet
+                ? Alignment.bottomCenter
+                : Alignment.center,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
+              constraints: BoxConstraints(
+                maxWidth: isMobileSheet ? 520 : 420,
+                maxHeight: size.height * (isMobileSheet ? 0.80 : 0.86),
+              ),
               child: Padding(
-                padding: const EdgeInsets.all(16),
+                padding: isMobileSheet
+                    ? EdgeInsets.fromLTRB(
+                        12,
+                        12,
+                        12,
+                        math.max(12.0, bottomPad + 6.0),
+                      )
+                    : const EdgeInsets.all(16),
                 child: ElevatedSurfaceTheme(
                   child: Builder(
                     builder: (elevatedContext) {
@@ -247,12 +267,30 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                         type: MaterialType.transparency,
                         child: LiquidGlassPane(
                           style: LiquidGlassStyle.alert(cs),
-                          corner: AppCorner.alert,
+                          corner: AppCorner.card,
                           padding: const EdgeInsets.all(18),
-                          child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
+                          child: SingleChildScrollView(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (isMobileSheet) ...[
+                                  Center(
+                                    child: DecoratedBox(
+                                      decoration: ShapeDecoration(
+                                        color: cs.onSurface.withValues(
+                                          alpha: 0.22,
+                                        ),
+                                        shape: AppShape.full,
+                                      ),
+                                      child: const SizedBox(
+                                        width: 36,
+                                        height: 4,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                ],
                             Row(
                               children: [
                                 TrackArtworkBox(
@@ -304,7 +342,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                               leading: GlyphIcon(
                                 AppGlyphs.play,
                                 size: 17,
-                                color: cs.primary,
+                                color: cs.onSurfaceVariant,
                               ),
                               title: '下一首播放',
                               onPressed: () {
@@ -319,9 +357,38 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                             ),
                             PrismListRow(
                               leading: GlyphIcon(
+                                AppGlyphs.heart,
+                                size: 17,
+                                fill: track.isFavorite ? 1.0 : 0.0,
+                                color: track.isFavorite
+                                    ? cs.destructive
+                                    : cs.onSurfaceVariant,
+                              ),
+                              title: track.isFavorite ? '取消收藏' : '加入收藏',
+                              onPressed: () {
+                                ref
+                                    .read(libraryProvider.notifier)
+                                    .toggleFavorite(track.id);
+                                ref
+                                    .read(playbackProvider.notifier)
+                                    .syncQueueFromLibrary(
+                                      ref.read(libraryProvider).tracks,
+                                    );
+                                Navigator.of(dialogContext).pop();
+                                ref
+                                    .read(appFeedbackProvider.notifier)
+                                    .show(
+                                      track.isFavorite
+                                          ? '已移出我喜欢的音乐'
+                                          : '已收藏：${track.title}',
+                                    );
+                              },
+                            ),
+                            PrismListRow(
+                              leading: GlyphIcon(
                                 AppGlyphs.playlists,
                                 size: 17,
-                                color: cs.primary,
+                                color: cs.onSurfaceVariant,
                               ),
                               title: '加入播放队列末尾',
                               onPressed: () {
@@ -338,7 +405,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                               leading: GlyphIcon(
                                 AppGlyphs.sparkles,
                                 size: 17,
-                                color: cs.primary,
+                                color: cs.onSurfaceVariant,
                               ),
                               title: '匹配歌词/封面并写入双语标签',
                               onPressed: () {
@@ -393,7 +460,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                                           leading: GlyphIcon(
                                             AppGlyphs.plus,
                                             size: 16,
-                                            color: cs.primary,
+                                            color: cs.onSurfaceVariant,
                                           ),
                                           title: pl.name,
                                           subtitle: '${pl.trackIds.length} 首曲目',
@@ -417,7 +484,8 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                                 ),
                               ),
                           ],
-                        ),
+                            ),
+                          ),
                         ),
                       );
                     },
@@ -526,18 +594,20 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     };
 
     final mediaPad = MediaQuery.paddingOf(context);
-    final isMobileWidth =
-        MediaQuery.sizeOf(context).width < LiquidNavigationShell.desktopBreakpoint;
     final topPad = mediaPad.top + 16.0;
-    final bottomPad = isMobileWidth ? mediaPad.bottom + 188.0 : 128.0;
+    final bottomPad = AppLayout.scrollBottomPadding(context);
+    final hPad = AppLayout.pageHorizontalPadding(context);
+    final losslessPct = libState.tracks.isEmpty
+        ? 0
+        : ((libState.losslessCount / libState.tracks.length) * 100).round();
 
     return CustomScrollView(
       slivers: [
         SliverPadding(
-          padding: EdgeInsets.fromLTRB(24, topPad, 24, 0),
+          padding: EdgeInsets.fromLTRB(hPad, topPad, hPad, 0),
           sliver: SliverList.list(
             children: [
-              // Clean Page Title Row
+              // Clean Page Title Row with condensed metadata subtitle
               Wrap(
                 spacing: 12,
                 runSpacing: 10,
@@ -556,7 +626,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '${libState.tracks.length} 首曲目 · ${libState.losslessCount} 首无损',
+                        '${libState.tracks.length} 首曲目 · ${albums.length} 张专辑 · ${artists.length} 位歌手 · 无损 $losslessPct%',
                         style: AppTextStyle.caption1
                             .of(context, color: cs.onSurfaceVariant)
                             .copyWith(
@@ -570,14 +640,23 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       PrismButton(
                         key: const ValueKey('scan_sample_dir_btn'),
                         label: libState.isScanning ? '扫描中...' : '扫描目录',
-                        glyph: AppGlyphs.folder,
+                        glyph: AppGlyphs.folderSearch,
                         onPressed: libState.isScanning
                             ? null
                             : _scanDetectedOrPickFolder,
+                      ),
+                      PrismButton(
+                        key: const ValueKey('shuffle_play_all_btn'),
+                        label: '随机播放',
+                        glyph: AppGlyphs.shuffle,
+                        onPressed: filteredSongs.isEmpty
+                            ? null
+                            : () => _shufflePlayTrackList(filteredSongs),
                       ),
                       PrismButton(
                         key: const ValueKey('play_all_btn'),
@@ -588,13 +667,29 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                             ? null
                             : () => _playAllInOrder(filteredSongs),
                       ),
-                      PrismButton(
-                        key: const ValueKey('shuffle_play_all_btn'),
-                        label: '随机播放',
-                        glyph: AppGlyphs.shuffle,
-                        onPressed: filteredSongs.isEmpty
+                      PrismIconButton(
+                        key: const ValueKey('library_lookup_btn'),
+                        glyph: AppGlyphs.sparkles,
+                        tooltip: '匹配歌词/封面与双语注入',
+                        ghost: true,
+                        size: 36,
+                        onPressed: filteredSongs.isEmpty &&
+                                ref.read(playbackProvider).currentTrack == null
                             ? null
-                            : () => _shufflePlayTrackList(filteredSongs),
+                            : () {
+                                final target =
+                                    ref.read(playbackProvider).currentTrack ??
+                                    filteredSongs.firstOrNull;
+                                if (target != null) {
+                                  unawaited(
+                                    showCandidateLookupDialog(
+                                      context,
+                                      ref,
+                                      target,
+                                    ),
+                                  );
+                                }
+                              },
                       ),
                     ],
                   ),
@@ -602,154 +697,100 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
               ),
               const SizedBox(height: 16),
 
-              // FlClash Bento Hero Row
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final wide = constraints.maxWidth >= 740;
-                  const heroCard = _NowPlayingHeroCard();
-                  final overviewCard = _buildOverviewBentoCard(
-                    context,
-                    cs: cs,
-                    libState: libState,
-                    albumCount: albums.length,
-                    artistCount: artists.length,
-                    onJumpFavorites: () {
-                      _clearDrillDown();
-                      libNotifier.setBrowseTab(LibraryBrowseTab.favorites);
-                    },
-                    onOpenLookup: () {
-                      final target =
-                          ref.read(playbackProvider).currentTrack ??
-                          filteredSongs.firstOrNull;
-                      if (target != null) {
-                        unawaited(
-                          showCandidateLookupDialog(context, ref, target),
-                        );
-                      }
-                    },
-                  );
-                  if (wide) {
-                    return IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const Expanded(flex: 7, child: heroCard),
-                          const SizedBox(width: 14),
-                          Expanded(flex: 5, child: overviewCard),
-                        ],
-                      ),
-                    );
-                  }
-                  return Column(
-                    children: [
-                      heroCard,
-                      const SizedBox(height: 14),
-                      overviewCard,
-                    ],
-                  );
-                },
-              ),
-              const SizedBox(height: 16),
-
-              // Search, Sort & 7-Tab Switcher
-              PrismCard(
-                corner: AppCorner.lg,
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            key: const ValueKey('library_search_input'),
-                            controller: _searchController,
-                            onChanged: (v) {
-                              _clearDrillDown();
-                              libNotifier.setSearchQuery(v);
-                            },
-                            style: AppTextStyle.subheadline.of(context),
-                            decoration: InputDecoration(
-                              hintText: '搜索曲名、歌手、专辑、流派、格式或双语歌词...',
-                              prefixIcon: Padding(
-                                padding: const EdgeInsets.only(
-                                  left: 12,
-                                  right: 8,
-                                ),
-                                child: GlyphIcon(
-                                  AppGlyphs.search,
-                                  size: 17,
-                                  color: cs.onSurfaceVariant,
-                                ),
-                              ),
-                              prefixIconConstraints: const BoxConstraints(
-                                minWidth: 34,
-                                minHeight: 34,
-                              ),
-                              suffixIcon: libState.searchQuery.isNotEmpty
-                                  ? Padding(
-                                      padding: const EdgeInsets.only(right: 4),
-                                      child: PrismIconButton(
-                                        glyph: AppGlyphs.close,
-                                        tooltip: '清空搜索',
-                                        size: 28,
-                                        onPressed: () {
-                                          _searchController.clear();
-                                          libNotifier.setSearchQuery('');
-                                        },
-                                      ),
-                                    )
-                                  : null,
-                              isDense: true,
-                              filled: true,
-                              fillColor: SurfaceLevel.inset.colorOf(cs),
-                              border: AppShape.input,
-                              enabledBorder: AppShape.input,
-                              focusedBorder: AppShape.input,
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 10,
-                              ),
-                            ),
+              // Flat Search, Sort & 7-Tab Toolbar (no nested outer box)
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      key: const ValueKey('library_search_input'),
+                      controller: _searchController,
+                      onChanged: (v) {
+                        _clearDrillDown();
+                        libNotifier.setSearchQuery(v);
+                      },
+                      style: AppTextStyle.subheadline.of(context),
+                      decoration: InputDecoration(
+                        hintText: '搜索曲名、歌手、专辑、流派、格式或双语歌词...',
+                        prefixIcon: Padding(
+                          padding: const EdgeInsets.only(
+                            left: 12,
+                            right: 8,
+                          ),
+                          child: GlyphIcon(
+                            AppGlyphs.search,
+                            size: 16,
+                            color: cs.onSurfaceVariant,
                           ),
                         ),
-                        const SizedBox(width: 10),
-                        PrismButton(
-                          label: libState.sortOption.label,
-                          glyph: AppGlyphs.sliders,
-                          onPressed: () {
-                            const opts = TrackSortOption.values;
-                            final next =
-                                opts[(opts.indexOf(libState.sortOption) + 1) %
-                                    opts.length];
-                            libNotifier.setSortOption(next);
-                          },
+                        prefixIconConstraints: const BoxConstraints(
+                          minWidth: 34,
+                          minHeight: 34,
                         ),
-                      ],
+                        suffixIcon: libState.searchQuery.isNotEmpty
+                            ? Padding(
+                                padding: const EdgeInsets.only(right: 4),
+                                child: PrismIconButton(
+                                  glyph: AppGlyphs.close,
+                                  tooltip: '清空搜索',
+                                  ghost: true,
+                                  size: 28,
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    libNotifier.setSearchQuery('');
+                                  },
+                                ),
+                              )
+                            : null,
+                        isDense: true,
+                        filled: true,
+                        fillColor: cs.segmentTrackSurface,
+                        border: AppShape.inputBorder(cs),
+                        enabledBorder: AppShape.inputBorder(cs),
+                        focusedBorder: AppShape.inputBorder(
+                          cs,
+                          focused: true,
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 9,
+                        ),
+                      ),
                     ),
-                    const SizedBox(height: 10),
-                    ConnectedSegmentBar<LibraryBrowseTab>(
-                      key: const ValueKey('library_browse_segment'),
-                      values: LibraryBrowseTab.values,
-                      selected: libState.browseTab,
-                      scrollable: true,
-                      labelBuilder: (tab) => tab.label,
-                      glyphBuilder: (tab) => switch (tab) {
-                        LibraryBrowseTab.songs => AppGlyphs.musicNote,
-                        LibraryBrowseTab.albums => AppGlyphs.album,
-                        LibraryBrowseTab.artists => AppGlyphs.artist,
-                        LibraryBrowseTab.genres => AppGlyphs.sparkles,
-                        LibraryBrowseTab.folders => AppGlyphs.folder,
-                        LibraryBrowseTab.favorites => AppGlyphs.heart,
-                        LibraryBrowseTab.recent => AppGlyphs.play,
-                      },
-                      onChanged: (tab) {
-                        _clearDrillDown();
-                        libNotifier.setBrowseTab(tab);
-                      },
-                    ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(width: 10),
+                  PrismButton(
+                    label: libState.sortOption.label,
+                    glyph: AppGlyphs.sliders,
+                    onPressed: () {
+                      const opts = TrackSortOption.values;
+                      final next =
+                          opts[(opts.indexOf(libState.sortOption) + 1) %
+                              opts.length];
+                      libNotifier.setSortOption(next);
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              ConnectedSegmentBar<LibraryBrowseTab>(
+                key: const ValueKey('library_browse_segment'),
+                values: LibraryBrowseTab.values,
+                selected: libState.browseTab,
+                scrollable: true,
+                labelBuilder: (tab) => tab.label,
+                glyphBuilder: (tab) => switch (tab) {
+                  LibraryBrowseTab.songs => AppGlyphs.musicNote,
+                  LibraryBrowseTab.albums => AppGlyphs.album,
+                  LibraryBrowseTab.artists => AppGlyphs.artist,
+                  LibraryBrowseTab.genres => AppGlyphs.sparkles,
+                  LibraryBrowseTab.folders => AppGlyphs.folder,
+                  LibraryBrowseTab.favorites => AppGlyphs.heart,
+                  LibraryBrowseTab.recent => AppGlyphs.play,
+                },
+                onChanged: (tab) {
+                  _clearDrillDown();
+                  libNotifier.setBrowseTab(tab);
+                },
               ),
               const SizedBox(height: 14),
 
@@ -874,6 +915,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     required List<GenreSummary> genres,
     required List<FolderSummary> folders,
   }) {
+    final hPad = AppLayout.pageHorizontalPadding(context);
     if (isDrillDown ||
         libState.browseTab == LibraryBrowseTab.songs ||
         libState.browseTab == LibraryBrowseTab.favorites ||
@@ -881,7 +923,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       if (activeSongSlice.isEmpty) {
         return [
           SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
+            padding: EdgeInsets.symmetric(horizontal: hPad),
             sliver: SliverToBoxAdapter(
               child: PrismCard(
                 corner: AppCorner.lg,
@@ -905,34 +947,94 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         ];
       }
 
+      final isDark = cs.brightness == Brightness.dark;
+      final headerHairline = (isDark ? Colors.white : Colors.black).withValues(
+        alpha: 0.06,
+      );
+
       return [
         SliverPadding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
+          padding: EdgeInsets.symmetric(horizontal: hPad),
+          sliver: SliverToBoxAdapter(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                if (constraints.maxWidth < 560) {
+                  return const SizedBox.shrink();
+                }
+                final headerStyle = AppTextStyle.caption2.of(
+                  context,
+                  emphasized: true,
+                  color: cs.onSurfaceVariant,
+                );
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 2, 10, 8),
+                      child: Row(
+                        children: [
+                          Expanded(child: Text('曲目', style: headerStyle)),
+                          const SizedBox(width: 12),
+                          SizedBox(
+                            width: 136,
+                            child: Text('音质', style: headerStyle),
+                          ),
+                          const SizedBox(width: 8),
+                          SizedBox(
+                            width: 56,
+                            child: Text(
+                              '时长',
+                              textAlign: TextAlign.right,
+                              style: headerStyle,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          SizedBox(
+                            width: 96,
+                            child: Text(
+                              '操作',
+                              textAlign: TextAlign.right,
+                              style: headerStyle,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(
+                      height: 1,
+                      width: double.infinity,
+                      child: ColoredBox(color: headerHairline),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+        SliverPadding(
+          padding: EdgeInsets.symmetric(horizontal: hPad),
           sliver: SliverList.builder(
             itemCount: activeSongSlice.length,
             itemBuilder: (context, index) {
               final track = activeSongSlice[index];
               final isPlayingTrack = currentTrackId == track.id;
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: _TrackItemCard(
-                  track: track,
-                  isPlayingTrack: isPlayingTrack,
-                  isCurrentlyPlayingAudio: isPlayingTrack && isAudioPlaying,
-                  onTap: () => _playTrackList(activeSongSlice, track),
-                  onToggleFavorite: () {
-                    ref.read(libraryProvider.notifier).toggleFavorite(track.id);
-                    ref
-                        .read(playbackProvider.notifier)
-                        .syncQueueFromLibrary(
-                          ref.read(libraryProvider).tracks,
-                        );
-                  },
-                  onLookup: () {
-                    unawaited(showCandidateLookupDialog(context, ref, track));
-                  },
-                  onMore: () => _showTrackQuickMenu(track),
-                ),
+              return _TrackListRow(
+                track: track,
+                isPlayingTrack: isPlayingTrack,
+                isCurrentlyPlayingAudio: isPlayingTrack && isAudioPlaying,
+                onTap: () => _playTrackList(activeSongSlice, track),
+                onToggleFavorite: () {
+                  ref.read(libraryProvider.notifier).toggleFavorite(track.id);
+                  ref
+                      .read(playbackProvider.notifier)
+                      .syncQueueFromLibrary(
+                        ref.read(libraryProvider).tracks,
+                      );
+                },
+                onLookup: () {
+                  unawaited(showCandidateLookupDialog(context, ref, track));
+                },
+                onMore: () => _showTrackQuickMenu(track),
               );
             },
           ),
@@ -943,7 +1045,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     if (libState.browseTab == LibraryBrowseTab.albums) {
       return [
         SliverPadding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
+          padding: EdgeInsets.symmetric(horizontal: hPad),
           sliver: SliverGrid.builder(
             gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
               maxCrossAxisExtent: 210,
@@ -964,12 +1066,16 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Center(
-                      child: TrackArtworkBox(
-                        seedColor: album.seedColor,
-                        artworkPath: album.artworkCachePath,
-                        size: 132,
-                        corner: AppCorner.md,
-                        glyph: AppGlyphs.album,
+                      child: LayoutBuilder(
+                        builder: (context, artConstraints) {
+                          return TrackArtworkBox(
+                            seedColor: album.seedColor,
+                            artworkPath: album.artworkCachePath,
+                            size: math.min(132.0, artConstraints.maxWidth),
+                            corner: AppCorner.md,
+                            glyph: AppGlyphs.album,
+                          );
+                        },
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -1004,7 +1110,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     if (libState.browseTab == LibraryBrowseTab.artists) {
       return [
         SliverPadding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
+          padding: EdgeInsets.symmetric(horizontal: hPad),
           sliver: SliverGrid.builder(
             gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
               maxCrossAxisExtent: 270,
@@ -1077,7 +1183,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     if (libState.browseTab == LibraryBrowseTab.genres) {
       return [
         SliverPadding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
+          padding: EdgeInsets.symmetric(horizontal: hPad),
           sliver: SliverGrid.builder(
             gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
               maxCrossAxisExtent: 250,
@@ -1143,375 +1249,102 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       ];
     }
 
-    // Folders tab
+    // Folders tab — consistent borderless hairline rows
+    final isDark = cs.brightness == Brightness.dark;
+    final rowHairline = (isDark ? Colors.white : Colors.black).withValues(
+      alpha: 0.05,
+    );
     return [
       SliverPadding(
-        padding: const EdgeInsets.symmetric(horizontal: 24),
+        padding: EdgeInsets.symmetric(horizontal: hPad),
         sliver: SliverList.builder(
           itemCount: folders.length,
           itemBuilder: (context, index) {
             final folder = folders[index];
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: PrismCard(
-                corner: AppCorner.lg,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 12,
-                ),
-                onPressed: () {
-                  setState(() => _selectedFolderPath = folder.path);
-                },
-                child: Row(
-                  children: [
-                    SuperellipseBox(
-                      color: cs.primary.opacity12,
-                      corner: AppCorner.sm,
-                      padding: const EdgeInsets.all(10),
-                      child: GlyphIcon(
-                        AppGlyphs.folder,
-                        size: 18,
-                        color: cs.primary,
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                PressSurface(
+                  shape: AppShape.sm,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 10,
+                  ),
+                  onPressed: () {
+                    setState(() => _selectedFolderPath = folder.path);
+                  },
+                  child: Row(
+                    children: [
+                      SuperellipseBox(
+                        color: cs.segmentTrackSurface,
+                        corner: AppCorner.sm,
+                        padding: const EdgeInsets.all(8),
+                        child: GlyphIcon(
+                          AppGlyphs.folder,
+                          size: 17,
+                          color: cs.onSurfaceVariant,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            folder.folderName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTextStyle.subheadline.of(
-                              context,
-                              emphasized: true,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              folder.folderName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyle.subheadline.of(
+                                context,
+                                emphasized: true,
+                              ),
                             ),
-                          ),
-                          Text(
-                            folder.path,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTextStyle.caption1.of(
-                              context,
-                              color: cs.onSurfaceVariant,
+                            Text(
+                              folder.path,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyle.caption1.of(
+                                context,
+                                color: cs.onSurfaceVariant,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      '${folder.trackCount} 首',
-                      style: AppTextStyle.caption1
-                          .of(context, color: cs.onSurfaceVariant)
-                          .copyWith(
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                    ),
-                    const SizedBox(width: 6),
-                    GlyphIcon(
-                      AppGlyphs.chevronRight,
-                      size: 16,
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ],
+                      const SizedBox(width: 8),
+                      Text(
+                        '${folder.trackCount} 首',
+                        style: AppTextStyle.caption1
+                            .of(context, color: cs.onSurfaceVariant)
+                            .copyWith(
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                      ),
+                      const SizedBox(width: 6),
+                      GlyphIcon(
+                        AppGlyphs.chevronRight,
+                        size: 16,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ],
+                  ),
                 ),
-              ),
+                SizedBox(
+                  height: 1,
+                  width: double.infinity,
+                  child: ColoredBox(color: rowHairline),
+                ),
+              ],
             );
           },
         ),
       ),
     ];
   }
-
-  Widget _buildOverviewBentoCard(
-    BuildContext context, {
-    required ColorScheme cs,
-    required LibraryState libState,
-    required int albumCount,
-    required int artistCount,
-    required VoidCallback onJumpFavorites,
-    required VoidCallback onOpenLookup,
-  }) {
-    final ratio = libState.tracks.isEmpty
-        ? 0
-        : ((libState.losslessCount / libState.tracks.length) * 100).round();
-
-    Widget miniTile({
-      required String label,
-      required String value,
-      VoidCallback? onTap,
-    }) {
-      return PressSurface(
-        fill: SurfaceLevel.block.colorOf(cs),
-        shape: AppShape.md,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        onPressed: onTap,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTextStyle.caption2.of(
-                context,
-                color: cs.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 3),
-            Text(
-              value,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTextStyle.subheadline
-                  .of(context, emphasized: true, color: cs.onSurface)
-                  .copyWith(
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return PrismCard(
-      corner: AppCorner.xl,
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: miniTile(
-                  label: '曲目 / 无损纯度',
-                  value: '${libState.tracks.length} 首 · $ratio%',
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: miniTile(
-                  label: '专辑 / 歌手',
-                  value: '$albumCount · $artistCount',
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: miniTile(
-                  label: '我的收藏',
-                  value: '${libState.favoriteTracks.length} 首',
-                  onTap: onJumpFavorites,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: miniTile(
-                  label: '歌词与封面工具',
-                  value: '候选匹配',
-                  onTap: onOpenLookup,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
 }
 
-/// Isolated Hero Now Playing card so 250 ms playback progress ticks only
-/// repaint this card without rebuilding the track list or aggregations.
-class _NowPlayingHeroCard extends ConsumerWidget {
-  const _NowPlayingHeroCard();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final cs = Theme.of(context).colorScheme;
-    final playbackState = ref.watch(playbackProvider);
-    final playbackNotifier = ref.read(playbackProvider.notifier);
-    final demoTrack = ref.watch(appUiProvider.select((s) => s.activeTrack));
-    final demoSeedColor = ref.watch(appUiProvider.select((s) => s.seedColor));
-
-    final activeTrack = playbackState.currentTrack;
-    final seedColor = activeTrack?.seedColor ?? demoSeedColor;
-    final lyricPair = playbackState.currentLyricPair;
-    final progress = playbackState.progress.clamp(0.0, 1.0);
-
-    return RepaintBoundary(
-      child: PrismCard(
-        corner: AppCorner.xl,
-        padding: const EdgeInsets.all(18),
-        onPressed: () {
-          unawaited(
-            showNowPlayingModal(
-              context,
-              fallbackOriginalLyric: lyricPair.original,
-              fallbackTranslatedLyric: lyricPair.translation,
-            ),
-          );
-        },
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    ScallopedShapeBadge(
-                      lobes: 9,
-                      amplitude: 0.055,
-                      color: seedColor.withValues(alpha: 0.14),
-                      size: 92,
-                    ),
-                    TrackArtworkBox(
-                      seedColor: seedColor,
-                      artworkPath: activeTrack?.artworkCachePath,
-                      size: 76,
-                      corner: AppCorner.md,
-                      isActive: playbackState.isPlaying,
-                    ),
-                  ],
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        activeTrack?.title ?? demoTrack.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTextStyle.title2.of(
-                          context,
-                          emphasized: true,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        activeTrack == null
-                            ? demoTrack.artist
-                            : '${activeTrack.artist} · ${activeTrack.album}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTextStyle.caption1.of(
-                          context,
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        lyricPair.original,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTextStyle.caption1.of(
-                          context,
-                          emphasized: true,
-                          color: cs.primary,
-                        ),
-                      ),
-                      Text(
-                        lyricPair.translation,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTextStyle.caption2.of(
-                          context,
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Wrap(
-                  spacing: 6,
-                  children: [
-                    PrismIconButton(
-                      glyph: AppGlyphs.skipPrevious,
-                      tooltip: '上一首',
-                      size: 34,
-                      onPressed: playbackNotifier.playPrevious,
-                    ),
-                    PrismIconButton(
-                      glyph: playbackState.isPlaying
-                          ? AppGlyphs.pause
-                          : AppGlyphs.play,
-                      tooltip: playbackState.isPlaying ? '暂停' : '播放',
-                      filled: true,
-                      size: 38,
-                      onPressed: playbackNotifier.togglePlayPause,
-                    ),
-                    PrismIconButton(
-                      glyph: AppGlyphs.skipNext,
-                      tooltip: '下一首',
-                      size: 34,
-                      onPressed: playbackNotifier.playNext,
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Text(
-                  playbackState.positionLabel,
-                  style: AppTextStyle.caption2
-                      .of(context, color: cs.onSurfaceVariant)
-                      .copyWith(
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: SizedBox(
-                    height: 4,
-                    child: DecoratedBox(
-                      decoration: ShapeDecoration(
-                        color: cs.onSurface.opacity12,
-                        shape: AppShape.full,
-                      ),
-                      child: FractionallySizedBox(
-                        alignment: Alignment.centerLeft,
-                        widthFactor: progress,
-                        child: DecoratedBox(
-                          decoration: ShapeDecoration(
-                            color: cs.primary,
-                            shape: AppShape.full,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  playbackState.durationLabel,
-                  style: AppTextStyle.caption2
-                      .of(context, color: cs.onSurfaceVariant)
-                      .copyWith(
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _TrackItemCard extends StatelessWidget {
-  const _TrackItemCard({
+class _TrackListRow extends StatefulWidget {
+  const _TrackListRow({
     required this.track,
     required this.isPlayingTrack,
     required this.isCurrentlyPlayingAudio,
@@ -1530,94 +1363,231 @@ class _TrackItemCard extends StatelessWidget {
   final VoidCallback onMore;
 
   @override
+  State<_TrackListRow> createState() => _TrackListRowState();
+}
+
+class _TrackListRowState extends State<_TrackListRow> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final isDark = cs.brightness == Brightness.dark;
+    final track = widget.track;
 
-    return PrismCard(
-      corner: AppCorner.md,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      isSelected: isPlayingTrack,
-      onPressed: onTap,
-      onLongPress: onMore,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final isWideRow = constraints.maxWidth >= 520;
-          return Row(
-            children: [
-              TrackArtworkBox(
-                seedColor: track.seedColor,
-                artworkPath: track.artworkCachePath,
-                size: isWideRow ? 42 : 40,
-                corner: AppCorner.sm,
-                isActive: isCurrentlyPlayingAudio,
+    final Color rowBg = _hovered
+        ? (isDark ? Colors.white : Colors.black).withValues(
+            alpha: isDark ? 0.055 : 0.04,
+          )
+        : (widget.isPlayingTrack
+              ? (isDark ? Colors.white : Colors.black).withValues(
+                  alpha: isDark ? 0.03 : 0.025,
+                )
+              : const Color(0x00000000));
+
+    final hairlineColor = (isDark ? Colors.white : Colors.black).withValues(
+      alpha: 0.05,
+    );
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        onLongPress: widget.onMore,
+        onSecondaryTap: widget.onMore,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 140),
+              curve: Curves.easeOutCubic,
+              decoration: ShapeDecoration(
+                color: rowBg,
+                shape: AppShape.sm,
               ),
-              SizedBox(width: isWideRow ? 12 : 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      track.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextStyle.headline.of(
-                        context,
-                        emphasized: true,
-                        color: isPlayingTrack ? cs.primary : cs.onSurface,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final isWideRow = constraints.maxWidth >= 560;
+                  final showHeart = track.isFavorite || _hovered;
+                  final showHoverActions = _hovered || !isWideRow;
+
+                  return Row(
+                    children: [
+                      if (widget.isPlayingTrack) ...[
+                        DecoratedBox(
+                          decoration: ShapeDecoration(
+                            color: cs.primary,
+                            shape: AppShape.full,
+                          ),
+                          child: const SizedBox(width: 3, height: 16),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      TrackArtworkBox(
+                        seedColor: track.seedColor,
+                        artworkPath: track.artworkCachePath,
+                        size: 38,
+                        corner: AppCorner.sm,
+                        glassRim: true,
+                        isActive: widget.isCurrentlyPlayingAudio,
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      isWideRow
-                          ? '${track.artist} · ${track.album}'
-                          : '${track.artist} · ${track.format}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextStyle.caption1.of(
-                        context,
-                        color: cs.onSurfaceVariant,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              track.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyle.subheadline.of(
+                                context,
+                                emphasized: true,
+                                color: cs.onSurface,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              isWideRow
+                                  ? '${track.artist} · ${track.album}'
+                                  : '${track.artist} · ${track.format}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyle.caption1.of(
+                                context,
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
-                ),
+                      if (isWideRow) ...[
+                        const SizedBox(width: 12),
+                        SizedBox(
+                          width: 136,
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: StatusChip(
+                              label: track.formatBadge,
+                              tone: StatusChipTone.neutral,
+                            ),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: isWideRow ? 56 : 42,
+                        child: Text(
+                          track.formattedDuration,
+                          textAlign: TextAlign.right,
+                          maxLines: 1,
+                          style: AppTextStyle.caption2
+                              .of(context, color: cs.onSurfaceVariant)
+                              .copyWith(
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      if (isWideRow)
+                        SizedBox(
+                          width: 96,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              IgnorePointer(
+                                ignoring: !showHeart,
+                                child: AnimatedOpacity(
+                                  opacity: showHeart ? 1.0 : 0.0,
+                                  duration: const Duration(milliseconds: 140),
+                                  child: PrismIconButton(
+                                    glyph: AppGlyphs.heart,
+                                    tooltip: track.isFavorite ? '取消收藏' : '加入收藏',
+                                    ghost: true,
+                                    active: track.isFavorite,
+                                    activeForegroundColor: cs.destructive,
+                                    size: 28,
+                                    onPressed: widget.onToggleFavorite,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              IgnorePointer(
+                                ignoring: !showHoverActions,
+                                child: AnimatedOpacity(
+                                  opacity: showHoverActions ? 1.0 : 0.0,
+                                  duration: const Duration(milliseconds: 140),
+                                  child: PrismIconButton(
+                                    glyph: AppGlyphs.sparkles,
+                                    tooltip: '匹配歌词/封面与双语注入',
+                                    ghost: true,
+                                    size: 28,
+                                    onPressed: widget.onLookup,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              IgnorePointer(
+                                ignoring: !showHoverActions,
+                                child: AnimatedOpacity(
+                                  opacity: showHoverActions ? 1.0 : 0.0,
+                                  duration: const Duration(milliseconds: 140),
+                                  child: PrismIconButton(
+                                    glyph: AppGlyphs.plus,
+                                    tooltip: '添加到歌单或队列',
+                                    ghost: true,
+                                    size: 28,
+                                    onPressed: widget.onMore,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (track.isFavorite) ...[
+                              PrismIconButton(
+                                glyph: AppGlyphs.heart,
+                                tooltip: '取消收藏',
+                                ghost: true,
+                                active: true,
+                                activeForegroundColor: cs.destructive,
+                                size: 32,
+                                onPressed: widget.onToggleFavorite,
+                              ),
+                              const SizedBox(width: 4),
+                            ],
+                            PrismIconButton(
+                              glyph: AppGlyphs.plus,
+                              tooltip: '添加到歌单或队列',
+                              ghost: true,
+                              size: 34,
+                              onPressed: widget.onMore,
+                            ),
+                          ],
+                        ),
+                    ],
+                  );
+                },
               ),
-              const SizedBox(width: 6),
-              Text(
-                isWideRow
-                    ? '${track.formatBadge} · ${track.formattedDuration}'
-                    : track.formattedDuration,
-                maxLines: 1,
-                style: AppTextStyle.caption2
-                    .of(context, color: cs.onSurfaceVariant)
-                    .copyWith(
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-              ),
-              SizedBox(width: isWideRow ? 8 : 4),
-              PrismIconButton(
-                glyph: AppGlyphs.heart,
-                tooltip: track.isFavorite ? '取消收藏' : '加入收藏',
-                filled: track.isFavorite,
-                size: isWideRow ? 30 : 28,
-                onPressed: onToggleFavorite,
-              ),
-              SizedBox(width: isWideRow ? 4 : 2),
-              PrismIconButton(
-                glyph: AppGlyphs.sparkles,
-                tooltip: '匹配歌词/封面与双语注入',
-                size: isWideRow ? 30 : 28,
-                onPressed: onLookup,
-              ),
-              SizedBox(width: isWideRow ? 4 : 2),
-              PrismIconButton(
-                glyph: AppGlyphs.plus,
-                tooltip: '添加到歌单或队列',
-                size: isWideRow ? 30 : 28,
-                onPressed: onMore,
-              ),
-            ],
-          );
-        },
+            ),
+            SizedBox(
+              height: 1,
+              width: double.infinity,
+              child: ColoredBox(color: hairlineColor),
+            ),
+          ],
+        ),
       ),
     );
   }

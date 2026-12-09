@@ -120,8 +120,8 @@ class LiquidGlassStyle {
   factory LiquidGlassStyle.pill(ColorScheme colorScheme) {
     final dark = colorScheme.brightness == Brightness.dark;
     final baseTint = dark
-        ? colorScheme.surfaceContainerHighest.withValues(alpha: 0.56)
-        : const Color(0x98F5F5F7);
+        ? colorScheme.surfaceContainer.withValues(alpha: 0.86)
+        : const Color(0xE0F5F5F7);
     return LiquidGlassStyle(
       tint: baseTint,
       blurSigma: 10.0,

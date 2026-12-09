@@ -3,7 +3,19 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart'
-    show Brightness, Colors, MaterialApp, Scaffold, ThemeData, ThemeMode;
+    show
+        Brightness,
+        ColorScheme,
+        Colors,
+        InputDecorationTheme,
+        MaterialApp,
+        Scaffold,
+        SwitchThemeData,
+        Theme,
+        ThemeData,
+        ThemeMode,
+        WidgetState,
+        WidgetStateProperty;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -29,6 +41,8 @@ Future<void> main() async {
       const SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
         systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarDividerColor: Colors.transparent,
+        systemNavigationBarContrastEnforced: false,
       ),
     );
     final paths = await AndroidPlatformBridge.getAppPaths();
@@ -153,6 +167,35 @@ class _LiquidPlayerAppState extends ConsumerState<LiquidPlayerApp>
     }
   }
 
+  SwitchThemeData _buildSwitchTheme(ColorScheme scheme) {
+    final dark = scheme.brightness == Brightness.dark;
+    return SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.selected)) {
+          return Colors.white;
+        }
+        return scheme.onSurfaceVariant;
+      }),
+      trackColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.selected)) {
+          return dark
+              ? Colors.white.withValues(alpha: 0.28)
+              : scheme.onSurface.withValues(alpha: 0.78);
+        }
+        return scheme.onSurface.opacity12;
+      }),
+      trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
+    );
+  }
+
+  InputDecorationTheme _buildInputDecorationTheme(ColorScheme scheme) {
+    return InputDecorationTheme(
+      border: AppShape.inputBorder(scheme),
+      enabledBorder: AppShape.inputBorder(scheme),
+      focusedBorder: AppShape.inputBorder(scheme, focused: true),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final uiState = ref.watch(appUiProvider);
@@ -176,6 +219,8 @@ class _LiquidPlayerAppState extends ConsumerState<LiquidPlayerApp>
           fontFamily: kAppPrimaryFontFamily,
           fontFamilyFallback: kAppFontFamilyFallback,
           scaffoldBackgroundColor: SurfaceLevel.page.colorOf(lightScheme),
+          switchTheme: _buildSwitchTheme(lightScheme),
+          inputDecorationTheme: _buildInputDecorationTheme(lightScheme),
         ),
         darkTheme: ThemeData(
           useMaterial3: true,
@@ -183,12 +228,33 @@ class _LiquidPlayerAppState extends ConsumerState<LiquidPlayerApp>
           fontFamily: kAppPrimaryFontFamily,
           fontFamilyFallback: kAppFontFamilyFallback,
           scaffoldBackgroundColor: SurfaceLevel.page.colorOf(darkScheme),
+          switchTheme: _buildSwitchTheme(darkScheme),
+          inputDecorationTheme: _buildInputDecorationTheme(darkScheme),
         ),
-        home: Scaffold(
-          backgroundColor: uiState.desktopBackdropActive
-              ? Colors.transparent
-              : null,
-          body: const LiquidShowcaseScreen(),
+        home: Builder(
+          builder: (builderContext) {
+            final isDark = Theme.of(builderContext).brightness == Brightness.dark;
+            return AnnotatedRegion<SystemUiOverlayStyle>(
+              value: SystemUiOverlayStyle(
+                statusBarColor: Colors.transparent,
+                systemNavigationBarColor: Colors.transparent,
+                systemNavigationBarDividerColor: Colors.transparent,
+                systemNavigationBarContrastEnforced: false,
+                statusBarIconBrightness:
+                    isDark ? Brightness.light : Brightness.dark,
+                systemNavigationBarIconBrightness:
+                    isDark ? Brightness.light : Brightness.dark,
+                statusBarBrightness:
+                    isDark ? Brightness.dark : Brightness.light,
+              ),
+              child: Scaffold(
+                backgroundColor: uiState.desktopBackdropActive
+                    ? Colors.transparent
+                    : null,
+                body: const LiquidShowcaseScreen(),
+              ),
+            );
+          },
         ),
       ),
     );

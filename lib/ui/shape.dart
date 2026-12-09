@@ -1,23 +1,27 @@
-import 'package:flutter/material.dart' show InputBorder;
+import 'package:flutter/material.dart' show ColorScheme, InputBorder;
 import 'package:flutter/widgets.dart';
+
+import 'color.dart';
 
 abstract final class AppCorner {
   static const double none = 0;
   static const double xs = 4;
   static const double sm = 8;
-  static const double md = 16;
-  static const double lg = 20;
-  static const double xl = 24;
-  static const double xxl = 28;
-  static const double alert = 34;
+  static const double control = 10;
+  static const double md = 12;
+  static const double card = 16;
+  static const double lg = 16;
+  static const double xl = 16;
+  static const double xxl = 20;
+  static const double alert = 20;
   static const double full = 1000;
 
   static double fit(double shortestSide) {
     final limit = shortestSide / 3;
     if (limit >= xxl) return xxl;
-    if (limit >= xl) return xl;
-    if (limit >= lg) return lg;
+    if (limit >= card) return card;
     if (limit >= md) return md;
+    if (limit >= control) return control;
     if (limit >= sm) return sm;
     if (limit >= xs) return xs;
     return none;
@@ -35,8 +39,14 @@ abstract final class AppRadius {
   static const BorderRadius sm = BorderRadius.all(
     Radius.circular(AppCorner.sm),
   );
+  static const BorderRadius control = BorderRadius.all(
+    Radius.circular(AppCorner.control),
+  );
   static const BorderRadius md = BorderRadius.all(
     Radius.circular(AppCorner.md),
+  );
+  static const BorderRadius card = BorderRadius.all(
+    Radius.circular(AppCorner.card),
   );
   static const BorderRadius lg = BorderRadius.all(
     Radius.circular(AppCorner.lg),
@@ -76,8 +86,14 @@ abstract final class AppShape {
   static const RoundedSuperellipseBorder sm = RoundedSuperellipseBorder(
     borderRadius: AppRadius.sm,
   );
+  static const RoundedSuperellipseBorder control = RoundedSuperellipseBorder(
+    borderRadius: AppRadius.control,
+  );
   static const RoundedSuperellipseBorder md = RoundedSuperellipseBorder(
     borderRadius: AppRadius.md,
+  );
+  static const RoundedSuperellipseBorder card = RoundedSuperellipseBorder(
+    borderRadius: AppRadius.card,
   );
   static const RoundedSuperellipseBorder lg = RoundedSuperellipseBorder(
     borderRadius: AppRadius.lg,
@@ -96,6 +112,15 @@ abstract final class AppShape {
   );
   static const CircleBorder circle = CircleBorder();
   static const AppInputBorder input = AppInputBorder();
+
+  static AppInputBorder inputBorder(ColorScheme cs, {bool focused = false}) =>
+      AppInputBorder(
+        borderRadius: AppRadius.sm,
+        borderSide: BorderSide(
+          color: focused ? cs.inputFocusedBorder : cs.inputRestingBorder,
+          width: focused ? 1.25 : 1.0,
+        ),
+      );
 
   static RoundedSuperellipseBorder all(
     double corner, {
@@ -130,8 +155,8 @@ abstract final class AppShape {
 
 class AppInputBorder extends InputBorder {
   const AppInputBorder({
-    super.borderSide = const BorderSide(),
-    this.borderRadius = AppRadius.md,
+    super.borderSide = const BorderSide(color: Color(0x1F808080), width: 1.0),
+    this.borderRadius = AppRadius.sm,
   });
 
   final BorderRadius borderRadius;

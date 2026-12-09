@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart' show ColorScheme, Theme;
+import 'package:flutter/material.dart' show ColorScheme, Colors, Theme;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -33,17 +33,43 @@ class ListeningStatsPage extends ConsumerWidget {
     }
     final sortedFormats = formatCounts.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
+    final losslessCount = libState.losslessCount;
+    final totalTracks = libState.tracks.length;
+    final ratioPct = totalTracks == 0
+        ? 0
+        : ((losslessCount / totalTracks) * 100).round();
+
+    var maxSampleRate = 0;
+    var maxBitDepth = 0;
+    var bitrateSum = 0;
+    var bitrateCount = 0;
+    for (final t in libState.tracks) {
+      final sr = t.sampleRate ?? 0;
+      final bd = t.bitDepth ?? 0;
+      final br = t.bitrateKbps ?? 0;
+      if (sr > maxSampleRate) maxSampleRate = sr;
+      if (bd > maxBitDepth) maxBitDepth = bd;
+      if (br > 0) {
+        bitrateSum += br;
+        bitrateCount++;
+      }
+    }
+    final peakSpecLabel = maxSampleRate > 0
+        ? '${maxBitDepth > 0 ? "$maxBitDepth-bit / " : ""}${(maxSampleRate / 1000).toStringAsFixed(maxSampleRate % 1000 == 0 ? 0 : 1)} kHz'
+        : '标准音质';
+    final avgBitrateLabel = bitrateCount > 0
+        ? '${(bitrateSum / bitrateCount).round()} kbps'
+        : '—';
 
     final mediaPad = MediaQuery.paddingOf(context);
-    final isMobileWidth =
-        MediaQuery.sizeOf(context).width < LiquidNavigationShell.desktopBreakpoint;
     final topPad = mediaPad.top + 16.0;
-    final bottomPad = isMobileWidth ? mediaPad.bottom + 188.0 : 132.0;
+    final bottomPad = AppLayout.scrollBottomPadding(context);
+    final hPad = AppLayout.pageHorizontalPadding(context);
 
     return CustomScrollView(
       slivers: [
         SliverPadding(
-          padding: EdgeInsets.fromLTRB(24, topPad, 24, bottomPad),
+          padding: EdgeInsets.fromLTRB(hPad, topPad, hPad, bottomPad),
           sliver: SliverList.list(
             children: [
               // Clean page header
@@ -60,7 +86,8 @@ class ListeningStatsPage extends ConsumerWidget {
               LayoutBuilder(
                 builder: (context, constraints) {
                   final cols = constraints.maxWidth >= 780 ? 4 : 2;
-                  const gap = 14.0;
+                  final gap = constraints.maxWidth < 480 ? 10.0 : 14.0;
+                  final cardPad = constraints.maxWidth < 480 ? 13.0 : 16.0;
                   final itemW =
                       (constraints.maxWidth - gap * (cols - 1)) / cols;
                   final ratioPct = (stats.losslessRatio * 100)
@@ -70,25 +97,29 @@ class ListeningStatsPage extends ConsumerWidget {
                       title: '曲库规模',
                       value: '${stats.totalTracks} 首',
                       glyph: AppGlyphs.musicNote,
-                      accent: cs.primary,
+                      accent: cs.onSurfaceVariant,
+                      bg: SurfaceLevel.inset.colorOf(cs),
                     ),
                     (
                       title: '无损纯度',
                       value: '$ratioPct%',
                       glyph: AppGlyphs.sparkles,
                       accent: cs.success,
+                      bg: cs.successContainer,
                     ),
                     (
                       title: '累计播放',
                       value: '${stats.totalPlays} 次',
                       glyph: AppGlyphs.play,
-                      accent: cs.tertiary,
+                      accent: cs.onSurfaceVariant,
+                      bg: SurfaceLevel.inset.colorOf(cs),
                     ),
                     (
                       title: '聆听总时长',
                       value: stats.formattedListeningDuration,
                       glyph: AppGlyphs.timer,
-                      accent: cs.secondary,
+                      accent: cs.onSurfaceVariant,
+                      bg: SurfaceLevel.inset.colorOf(cs),
                     ),
                   ];
                   return Wrap(
@@ -99,15 +130,15 @@ class ListeningStatsPage extends ConsumerWidget {
                         SizedBox(
                           width: itemW,
                           child: PrismCard(
-                            corner: AppCorner.lg,
-                            padding: const EdgeInsets.all(16),
+                            corner: AppCorner.card,
+                            padding: EdgeInsets.all(cardPad),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Row(
                                   children: [
                                     SuperellipseBox(
-                                      color: m.accent.opacity12,
+                                      color: m.bg,
                                       corner: AppCorner.sm,
                                       padding: const EdgeInsets.all(7),
                                       child: GlyphIcon(
@@ -153,12 +184,13 @@ class ListeningStatsPage extends ConsumerWidget {
               ),
               const SizedBox(height: 16),
 
-              // FlClash-inspired Listening Curve + Format Purity Bento Card
+              // Interactive Listening Curve + Format Purity Bento Card
               LayoutBuilder(
                 builder: (context, constraints) {
                   final wide = constraints.maxWidth >= 760;
+                  final topCurveTracks = stats.topTracks.take(10).toList();
                   final chartCard = PrismCard(
-                    corner: AppCorner.xl,
+                    corner: AppCorner.card,
                     padding: const EdgeInsets.all(18),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -174,7 +206,7 @@ class ListeningStatsPage extends ConsumerWidget {
                               ),
                             ),
                             Text(
-                              'Top ${math.min(10, stats.topTracks.length)}',
+                              'Top ${topCurveTracks.length}',
                               style: AppTextStyle.caption1
                                   .of(context, color: cs.onSurfaceVariant)
                                   .copyWith(
@@ -186,46 +218,57 @@ class ListeningStatsPage extends ConsumerWidget {
                           ],
                         ),
                         const SizedBox(height: 14),
-                        SizedBox(
-                          height: 112,
-                          width: double.infinity,
-                          child: stats.totalPlays <= 0
-                              ? Center(
-                                  child: Text(
-                                    '开始播放曲目后将生成实时热度曲线',
-                                    style: AppTextStyle.caption1.of(
-                                      context,
-                                      color: cs.onSurfaceVariant,
-                                    ),
-                                  ),
-                                )
-                              : CustomPaint(
-                                  painter: _PlayActivitySparklinePainter(
-                                    values: [
-                                      for (final t in stats.topTracks.take(10))
-                                        t.playCount.toDouble(),
-                                    ],
-                                    color: cs.primary,
-                                    gridColor: cs.onSurface.opacity08,
-                                  ),
+                        if (stats.totalPlays <= 0 || topCurveTracks.isEmpty)
+                          SizedBox(
+                            height: 140,
+                            width: double.infinity,
+                            child: Center(
+                              child: Text(
+                                '开始播放曲目后将生成实时热度曲线',
+                                style: AppTextStyle.caption1.of(
+                                  context,
+                                  color: cs.onSurfaceVariant,
                                 ),
-                        ),
+                              ),
+                            ),
+                          )
+                        else
+                          _InteractivePlayCurveChart(
+                            tracks: topCurveTracks,
+                            cs: cs,
+                          ),
                       ],
                     ),
                   );
 
                   final formatsCard = PrismCard(
-                    corner: AppCorner.xl,
+                    corner: AppCorner.card,
                     padding: const EdgeInsets.all(18),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(
-                          '音频编码格式分布',
-                          style: AppTextStyle.subheadline.of(
-                            context,
-                            emphasized: true,
-                          ),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              '音频编码格式分布',
+                              style: AppTextStyle.subheadline.of(
+                                context,
+                                emphasized: true,
+                              ),
+                            ),
+                            Text(
+                              '无损 $ratioPct%',
+                              style: AppTextStyle.caption1
+                                  .of(context, color: cs.onSurfaceVariant)
+                                  .copyWith(
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 14),
                         if (sortedFormats.isEmpty)
@@ -242,23 +285,41 @@ class ListeningStatsPage extends ConsumerWidget {
                             _FormatBarRow(
                               format: sortedFormats[i].key,
                               count: sortedFormats[i].value,
-                              total: math.max(1, libState.tracks.length),
+                              total: math.max(1, totalTracks),
                             ),
                           ],
+                        const SizedBox(height: 16),
+                        const HairlineDivider(),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _CompactSpecCell(
+                                label: '最高采样规格',
+                                value: peakSpecLabel,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: _CompactSpecCell(
+                                label: '曲库平均码率',
+                                value: avgBitrateLabel,
+                              ),
+                            ),
+                          ],
+                        ),
                       ],
                     ),
                   );
 
                   if (wide) {
-                    return IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(flex: 7, child: chartCard),
-                          const SizedBox(width: 14),
-                          Expanded(flex: 5, child: formatsCard),
-                        ],
-                      ),
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(flex: 7, child: chartCard),
+                        const SizedBox(width: 14),
+                        Expanded(flex: 5, child: formatsCard),
+                      ],
                     );
                   }
                   return Column(
@@ -383,7 +444,7 @@ class ListeningStatsPage extends ConsumerWidget {
                   .of(
                     context,
                     emphasized: rank <= 3,
-                    color: rank <= 3 ? cs.primary : cs.onSurfaceVariant,
+                    color: rank <= 3 ? cs.onSurface : cs.onSurfaceVariant,
                   )
                   .copyWith(
                     fontFeatures: const [FontFeature.tabularFigures()],
@@ -430,7 +491,7 @@ class ListeningStatsPage extends ConsumerWidget {
                 .of(
                   context,
                   emphasized: true,
-                  color: cs.primary,
+                  color: cs.onSurfaceVariant,
                 )
                 .copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
           ),
@@ -477,7 +538,7 @@ class ListeningStatsPage extends ConsumerWidget {
                           .of(
                             context,
                             emphasized: i < 3,
-                            color: i < 3 ? cs.primary : cs.onSurfaceVariant,
+                            color: i < 3 ? cs.onSurface : cs.onSurfaceVariant,
                           )
                           .copyWith(
                             fontFeatures: const [FontFeature.tabularFigures()],
@@ -541,7 +602,7 @@ class _FormatBarRow extends StatelessWidget {
     final fraction = (count / total).clamp(0.0, 1.0);
     final isLossless =
         format == 'FLAC' || format == 'WAV' || format == 'ALAC';
-    final barColor = isLossless ? cs.primary : cs.secondary;
+    final barColor = isLossless ? cs.onSurface.opacity80 : cs.onSurface.opacity38;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -589,24 +650,314 @@ class _FormatBarRow extends StatelessWidget {
   }
 }
 
+class _CompactSpecCell extends StatelessWidget {
+  const _CompactSpecCell({
+    required this.label,
+    required this.value,
+  });
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppTextStyle.caption2.of(context, color: cs.onSurfaceVariant),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppTextStyle.caption1
+              .of(context, emphasized: true, color: cs.onSurface)
+              .copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+        ),
+      ],
+    );
+  }
+}
+
+class _InteractivePlayCurveChart extends StatefulWidget {
+  const _InteractivePlayCurveChart({
+    required this.tracks,
+    required this.cs,
+  });
+
+  final List<TrackModel> tracks;
+  final ColorScheme cs;
+
+  @override
+  State<_InteractivePlayCurveChart> createState() =>
+      _InteractivePlayCurveChartState();
+}
+
+class _InteractivePlayCurveChartState
+    extends State<_InteractivePlayCurveChart> {
+  int? _hoveredIndex;
+
+  int _indexFromDx(double dx, double width) {
+    final count = widget.tracks.length;
+    if (count <= 1 || width <= 8) return 0;
+    final t = ((dx - 4) / (width - 8)).clamp(0.0, 1.0);
+    return (t * (count - 1)).round().clamp(0, count - 1);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = widget.cs;
+    final isDark = cs.brightness == Brightness.dark;
+    final tracks = widget.tracks;
+    final values = [for (final t in tracks) t.playCount.toDouble()];
+    final maxVal = math.max(1, values.reduce(math.max).round());
+    final midVal = (maxVal / 2).round();
+    final activeIdx = _hoveredIndex?.clamp(0, tracks.length - 1);
+    final activeTrack = activeIdx != null ? tracks[activeIdx] : null;
+
+    final axisLabelStyle = AppTextStyle.caption2
+        .of(context, color: cs.onSurfaceVariant)
+        .copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(
+          height: 126,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                width: 28,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text('$maxVal', style: axisLabelStyle),
+                    Text('$midVal', style: axisLabelStyle),
+                    Text('0', style: axisLabelStyle),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final plotW = constraints.maxWidth;
+                    const plotH = 126.0;
+                    const tooltipW = 192.0;
+
+                    double? hoveredX;
+                    if (activeIdx != null) {
+                      hoveredX = tracks.length == 1
+                          ? plotW / 2
+                          : (activeIdx / (tracks.length - 1)) * (plotW - 8) + 4;
+                    }
+
+                    return MouseRegion(
+                      cursor: SystemMouseCursors.precise,
+                      onHover: (event) {
+                        final idx = _indexFromDx(event.localPosition.dx, plotW);
+                        if (_hoveredIndex != idx) {
+                          setState(() => _hoveredIndex = idx);
+                        }
+                      },
+                      onExit: (_) {
+                        if (_hoveredIndex != null) {
+                          setState(() => _hoveredIndex = null);
+                        }
+                      },
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTapDown: (details) {
+                          setState(
+                            () => _hoveredIndex = _indexFromDx(
+                              details.localPosition.dx,
+                              plotW,
+                            ),
+                          );
+                        },
+                        onHorizontalDragUpdate: (details) {
+                          final idx = _indexFromDx(
+                            details.localPosition.dx,
+                            plotW,
+                          );
+                          if (_hoveredIndex != idx) {
+                            setState(() => _hoveredIndex = idx);
+                          }
+                        },
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Positioned.fill(
+                              child: CustomPaint(
+                                size: Size(plotW, plotH),
+                                painter: _PlayActivitySparklinePainter(
+                                  values: values,
+                                  color: cs.onSurface.opacity80,
+                                  gridColor: cs.onSurface.opacity08,
+                                  guideColor: cs.onSurface.opacity20,
+                                  highlightColor: cs.primary,
+                                  hoveredIndex: activeIdx,
+                                  surfaceBg: SurfaceLevel.card.colorOf(cs),
+                                ),
+                              ),
+                            ),
+                            if (activeTrack != null && hoveredX != null)
+                              Positioned(
+                                top: 2,
+                                left: (hoveredX - tooltipW / 2).clamp(
+                                  0.0,
+                                  math.max(0.0, plotW - tooltipW),
+                                ),
+                                width: math.min(tooltipW, plotW),
+                                child: IgnorePointer(
+                                  child: SuperellipseBox(
+                                    color: SurfaceLevel.block.colorOf(cs),
+                                    corner: AppCorner.sm,
+                                    borderSide: BorderSide(
+                                      color: cs.neutralSelectedBorder,
+                                      width: 1.0,
+                                    ),
+                                    shadows: [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(
+                                          alpha: isDark ? 0.36 : 0.12,
+                                        ),
+                                        blurRadius: 12,
+                                        offset: const Offset(0, 4),
+                                      ),
+                                    ],
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 6,
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          '#${activeIdx! + 1} · ${activeTrack.title}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: AppTextStyle.caption2.of(
+                                            context,
+                                            emphasized: true,
+                                            color: cs.onSurface,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 1),
+                                        Text(
+                                          '${activeTrack.artist} · ${activeTrack.playCount} 次播放',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: AppTextStyle.caption2
+                                              .of(
+                                                context,
+                                                color: cs.onSurfaceVariant,
+                                              )
+                                              .copyWith(
+                                                fontFeatures: const [
+                                                  FontFeature.tabularFigures(),
+                                                ],
+                                              ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 6),
+        Padding(
+          padding: const EdgeInsets.only(left: 36),
+          child: Row(
+            mainAxisAlignment: tracks.length == 1
+                ? MainAxisAlignment.center
+                : MainAxisAlignment.spaceBetween,
+            children: [
+              for (var i = 0; i < tracks.length; i++)
+                Text(
+                  '#${i + 1}',
+                  style: AppTextStyle.caption2
+                      .of(
+                        context,
+                        emphasized: i == activeIdx,
+                        color: i == activeIdx
+                            ? cs.onSurface
+                            : cs.onSurfaceVariant,
+                      )
+                      .copyWith(
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 6),
+        Padding(
+          padding: const EdgeInsets.only(left: 36),
+          child: Text(
+            activeTrack != null
+                ? '#${activeIdx! + 1} ${activeTrack.title} — ${activeTrack.playCount} 次播放'
+                : '悬停或点击曲线查看对应曲目播放次数',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTextStyle.caption2.of(
+              context,
+              color: cs.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _PlayActivitySparklinePainter extends CustomPainter {
   const _PlayActivitySparklinePainter({
     required this.values,
     required this.color,
     required this.gridColor,
+    required this.guideColor,
+    required this.highlightColor,
+    required this.surfaceBg,
+    this.hoveredIndex,
   });
 
   final List<double> values;
   final Color color;
   final Color gridColor;
+  final Color guideColor;
+  final Color highlightColor;
+  final Color surfaceBg;
+  final int? hoveredIndex;
 
   @override
   void paint(Canvas canvas, Size size) {
     final gridPaint = Paint()
       ..color = gridColor
       ..strokeWidth = 1.0;
-    for (var i = 1; i <= 3; i++) {
-      final y = size.height * (i / 4.0);
+    for (var i = 0; i <= 2; i++) {
+      final y = 10 + (size.height - 20) * (i / 2.0);
       canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
     }
 
@@ -623,51 +974,71 @@ class _PlayActivitySparklinePainter extends CustomPainter {
       pts.add(Offset(x, y));
     }
 
-    if (pts.length == 1) {
-      canvas.drawCircle(pts.first, 4, Paint()..color = color);
-      return;
+    if (pts.length > 1) {
+      final strokePath = Path()..moveTo(pts.first.dx, pts.first.dy);
+      for (var i = 0; i < pts.length - 1; i++) {
+        final midX = (pts[i].dx + pts[i + 1].dx) / 2;
+        strokePath.cubicTo(
+          midX,
+          pts[i].dy,
+          midX,
+          pts[i + 1].dy,
+          pts[i + 1].dx,
+          pts[i + 1].dy,
+        );
+      }
+
+      final fillPath = Path.from(strokePath)
+        ..lineTo(pts.last.dx, size.height - 10)
+        ..lineTo(pts.first.dx, size.height - 10)
+        ..close();
+
+      final fillPaint = Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            color.withValues(alpha: 0.22),
+            color.withValues(alpha: 0.0),
+          ],
+        ).createShader(Offset.zero & size);
+      canvas.drawPath(fillPath, fillPaint);
+
+      final strokePaint = Paint()
+        ..color = color
+        ..strokeWidth = 2.2
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round;
+      canvas.drawPath(strokePath, strokePaint);
     }
 
-    final strokePath = Path()..moveTo(pts.first.dx, pts.first.dy);
-    for (var i = 0; i < pts.length - 1; i++) {
-      final midX = (pts[i].dx + pts[i + 1].dx) / 2;
-      strokePath.cubicTo(
-        midX,
-        pts[i].dy,
-        midX,
-        pts[i + 1].dy,
-        pts[i + 1].dx,
-        pts[i + 1].dy,
+    final dotPaint = Paint()..color = color.withValues(alpha: 0.85);
+    for (var i = 0; i < pts.length; i++) {
+      if (i == hoveredIndex) continue;
+      canvas.drawCircle(pts[i], 2.5, dotPaint);
+    }
+
+    final hi = hoveredIndex;
+    if (hi != null && hi >= 0 && hi < pts.length) {
+      final p = pts[hi];
+      canvas.drawLine(
+        Offset(p.dx, 8),
+        Offset(p.dx, size.height - 8),
+        Paint()
+          ..color = guideColor
+          ..strokeWidth = 1.0,
       );
+      canvas.drawCircle(p, 5.5, Paint()..color = surfaceBg);
+      canvas.drawCircle(p, 4.0, Paint()..color = highlightColor);
     }
-
-    final fillPath = Path.from(strokePath)
-      ..lineTo(pts.last.dx, size.height)
-      ..lineTo(pts.first.dx, size.height)
-      ..close();
-
-    final fillPaint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [
-          color.withValues(alpha: 0.24),
-          color.withValues(alpha: 0.0),
-        ],
-      ).createShader(Offset.zero & size);
-    canvas.drawPath(fillPath, fillPaint);
-
-    final strokePaint = Paint()
-      ..color = color
-      ..strokeWidth = 2.4
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-    canvas.drawPath(strokePath, strokePaint);
   }
 
   @override
   bool shouldRepaint(_PlayActivitySparklinePainter oldDelegate) =>
       oldDelegate.color != color ||
       oldDelegate.gridColor != gridColor ||
+      oldDelegate.guideColor != guideColor ||
+      oldDelegate.highlightColor != highlightColor ||
+      oldDelegate.hoveredIndex != hoveredIndex ||
       oldDelegate.values.length != values.length;
 }

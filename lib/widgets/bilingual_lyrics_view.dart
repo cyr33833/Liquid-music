@@ -10,8 +10,9 @@ import '../providers/theme_provider.dart';
 import '../ui/ui.dart';
 
 /// Real-time synchronized bilingual lyrics view (`docs/FEATURE_SPEC.md`):
-/// - Renders parsed LRC lines cleanly without timestamps or equalizer clutter.
-/// - Automatically scrolls and centers the active playing line in the viewport.
+/// - Pure typographic hierarchy with zero card boxes behind active lines.
+/// - Top/bottom edge gradient dissolution mask and hover/scroll-only thin scrollbar.
+/// - Left-center scale origin (`Alignment.centerLeft`) with damped spring easing.
 /// - Tapping any line invokes [onSeekToMs] to jump playback to that timestamp.
 class BilingualLyricsView extends StatefulWidget {
   const BilingualLyricsView({
@@ -40,8 +41,11 @@ class _BilingualLyricsViewState extends State<BilingualLyricsView> {
   List<GlobalKey> _lineKeys = const <GlobalKey>[];
   DateTime? _manualScrollUntil;
   double _lastViewportHeight = 320.0;
+  bool _containerHovered = false;
+
   static const int _exactLayoutThreshold = 400;
   static const double _estimatedRowExtent = 78.0;
+  static const Curve _fluidScrollCurve = Cubic(0.22, 1.0, 0.36, 1.0);
 
   @override
   void initState() {
@@ -114,8 +118,8 @@ class _BilingualLyricsViewState extends State<BilingualLyricsView> {
     if (animate) {
       _scrollController.animateTo(
         clampedOffset,
-        duration: const Duration(milliseconds: 420),
-        curve: Curves.easeOutCubic,
+        duration: const Duration(milliseconds: 460),
+        curve: _fluidScrollCurve,
       );
     } else {
       _scrollController.jumpTo(clampedOffset);
@@ -131,6 +135,7 @@ class _BilingualLyricsViewState extends State<BilingualLyricsView> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final isDark = colorScheme.brightness == Brightness.dark;
     final lines = widget.document.lines;
 
     if (lines.isEmpty) {
@@ -172,6 +177,11 @@ class _BilingualLyricsViewState extends State<BilingualLyricsView> {
       );
     }
 
+    final thumbColor = (widget.immersive || isDark
+            ? Colors.white
+            : colorScheme.onSurface)
+        .withValues(alpha: 0.22);
+
     final content = LayoutBuilder(
       builder: (context, constraints) {
         final fallbackHeight = widget.maxHeight.isFinite
@@ -206,16 +216,54 @@ class _BilingualLyricsViewState extends State<BilingualLyricsView> {
           );
         }
 
-        return NotificationListener<UserScrollNotification>(
-          onNotification: (notification) {
-            if (notification.direction != ScrollDirection.idle) {
-              _manualScrollUntil = DateTime.now().add(
-                const Duration(seconds: 4),
-              );
-            }
-            return false;
-          },
-          child: RepaintBoundary(child: scrollable),
+        final hiddenDefaultBar = ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+          child: scrollable,
+        );
+
+        final thinHoverScrollbar = RawScrollbar(
+          controller: _scrollController,
+          thumbVisibility: _containerHovered,
+          thickness: 3.0,
+          radius: const Radius.circular(999),
+          crossAxisMargin: 2.0,
+          mainAxisMargin: 28.0,
+          fadeDuration: const Duration(milliseconds: 220),
+          timeToFade: const Duration(milliseconds: 700),
+          thumbColor: thumbColor,
+          child: hiddenDefaultBar,
+        );
+
+        final maskedLyrics = ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (bounds) => const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Color(0x00000000),
+              Color(0xFF000000),
+              Color(0xFF000000),
+              Color(0x00000000),
+            ],
+            stops: [0.0, 0.12, 0.88, 1.0],
+          ).createShader(bounds),
+          child: thinHoverScrollbar,
+        );
+
+        return MouseRegion(
+          onEnter: (_) => setState(() => _containerHovered = true),
+          onExit: (_) => setState(() => _containerHovered = false),
+          child: NotificationListener<UserScrollNotification>(
+            onNotification: (notification) {
+              if (notification.direction != ScrollDirection.idle) {
+                _manualScrollUntil = DateTime.now().add(
+                  const Duration(seconds: 4),
+                );
+              }
+              return false;
+            },
+            child: RepaintBoundary(child: maskedLyrics),
+          ),
         );
       },
     );
@@ -230,7 +278,7 @@ class _BilingualLyricsViewState extends State<BilingualLyricsView> {
   }
 }
 
-class _BilingualLyricLineItem extends StatelessWidget {
+class _BilingualLyricLineItem extends StatefulWidget {
   const _BilingualLyricLineItem({
     required this.line,
     required this.isActive,
@@ -246,132 +294,157 @@ class _BilingualLyricLineItem extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
+  State<_BilingualLyricLineItem> createState() =>
+      _BilingualLyricLineItemState();
+}
+
+class _BilingualLyricLineItemState extends State<_BilingualLyricLineItem> {
+  static const Curve _fluidCurve = Cubic(0.22, 1.0, 0.36, 1.0);
+  bool _hovered = false;
+  bool _pressed = false;
+
+  @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final isDark = colorScheme.brightness == Brightness.dark;
     final hasTranslation =
-        line.translatedText != null && line.translatedText!.trim().isNotEmpty;
+        widget.line.translatedText != null &&
+        widget.line.translatedText!.trim().isNotEmpty;
 
-    if (immersive) {
-      final primaryStyle = AppTextStyle.custom(
-        context,
-        size: 27,
-        leading: 35,
-        weight: FontWeight.w700,
-        color: Colors.white,
-      );
-      final translationStyle = AppTextStyle.custom(
-        context,
-        size: displayMode == LyricsDisplayMode.translationOnly ? 26 : 17,
-        leading: displayMode == LyricsDisplayMode.translationOnly ? 34 : 24,
-        weight: displayMode == LyricsDisplayMode.translationOnly
-            ? FontWeight.w700
-            : FontWeight.w500,
-        color: Colors.white.withValues(
-          alpha: displayMode == LyricsDisplayMode.translationOnly ? 1.0 : 0.80,
-        ),
-      );
-
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        child: PressSurface(
-          fill: const Color(0x00000000),
-          shape: AppShape.lg,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          onPressed: onTap,
-          child: AnimatedOpacity(
-            duration: const Duration(milliseconds: 300),
-            curve: Curves.easeOutCubic,
-            opacity: isActive ? 1.0 : 0.36,
-            child: AnimatedScale(
-              duration: const Duration(milliseconds: 300),
-              curve: Curves.easeOutCubic,
-              alignment: Alignment.centerLeft,
-              scale: isActive ? 1.0 : 0.91,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (displayMode != LyricsDisplayMode.translationOnly ||
-                      !hasTranslation)
-                    Text(
-                      line.originalText,
-                      style: primaryStyle,
-                    ),
-                  if (displayMode == LyricsDisplayMode.bilingual &&
-                      hasTranslation)
-                    const SizedBox(height: 5),
-                  if (displayMode != LyricsDisplayMode.originalOnly &&
-                      hasTranslation)
-                    Text(
-                      line.translatedText!,
-                      style: translationStyle,
-                    ),
-                ],
-              ),
+    final Color primaryColor = (widget.immersive || isDark)
+        ? Colors.white
+        : colorScheme.onSurface;
+    final List<Shadow>? activeGlow = widget.isActive
+        ? [
+            Shadow(
+              color: (widget.immersive || isDark
+                      ? Colors.white
+                      : colorScheme.primary)
+                  .withValues(alpha: (widget.immersive || isDark) ? 0.24 : 0.12),
+              blurRadius: widget.immersive ? 16 : 14,
             ),
-          ),
-        ),
-      );
-    }
+          ]
+        : null;
 
-    final activeFill = SurfaceLevel.block.colorOf(colorScheme);
-    final primaryTextColor = isActive
-        ? colorScheme.onSurface
-        : colorScheme.onSurface.opacity42;
-    final secondaryTextColor = isActive
-        ? colorScheme.primary
-        : colorScheme.onSurfaceVariant.opacity60;
+    final TextStyle primaryStyle = widget.immersive
+        ? AppTextStyle.custom(
+            context,
+            size: 30,
+            leading: 38,
+            weight: FontWeight.w700,
+            color: primaryColor,
+          ).copyWith(shadows: activeGlow)
+        : AppTextStyle.custom(
+            context,
+            size: 24,
+            leading: 32,
+            weight: FontWeight.w700,
+            color: primaryColor,
+          ).copyWith(shadows: activeGlow);
+
+    final bool translationOnly =
+        widget.displayMode == LyricsDisplayMode.translationOnly;
+    final TextStyle translationStyle = widget.immersive
+        ? AppTextStyle.custom(
+            context,
+            size: translationOnly ? 28 : 18,
+            leading: translationOnly ? 36 : 26,
+            weight: translationOnly ? FontWeight.w700 : FontWeight.w500,
+            color: Colors.white.withValues(alpha: translationOnly ? 1.0 : 0.80),
+          ).copyWith(shadows: translationOnly ? activeGlow : null)
+        : AppTextStyle.custom(
+            context,
+            size: translationOnly ? 23 : 15.5,
+            leading: translationOnly ? 31 : 22,
+            weight: translationOnly ? FontWeight.w700 : FontWeight.w500,
+            color: primaryColor.withValues(alpha: translationOnly ? 1.0 : 0.80),
+          ).copyWith(shadows: translationOnly ? activeGlow : null);
+
+    final double inactiveOpacity = (widget.immersive || isDark) ? 0.42 : 0.46;
+    final double targetOpacity = widget.isActive
+        ? 1.0
+        : (_hovered ? 0.74 : inactiveOpacity);
+    final double targetScale = widget.isActive
+        ? 1.0
+        : (widget.immersive ? 0.88 : 0.87);
+
+    final Color hoverFill = _pressed
+        ? (widget.immersive || isDark ? Colors.white : colorScheme.onSurface)
+              .withValues(alpha: 0.08)
+        : (_hovered
+              ? (widget.immersive || isDark
+                        ? Colors.white
+                        : colorScheme.onSurface)
+                    .withValues(alpha: 0.045)
+              : const Color(0x00000000));
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: PressSurface(
-        fill: isActive ? activeFill : const Color(0x00000000),
-        shape: AppShape.md,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        selected: isActive,
-        onPressed: onTap,
-        child: AnimatedScale(
-          duration: const Duration(milliseconds: 260),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.centerLeft,
-          scale: isActive ? 1.0 : 0.96,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (displayMode != LyricsDisplayMode.translationOnly ||
-                  !hasTranslation)
-                Text(
-                  line.originalText,
-                  style:
-                      (isActive ? AppTextStyle.title3 : AppTextStyle.body).of(
-                        context,
-                        emphasized: isActive,
-                        color: primaryTextColor,
+      padding: EdgeInsets.symmetric(
+        horizontal: widget.immersive ? 8 : 2,
+        vertical: widget.immersive ? 4 : 2,
+      ),
+      child: MouseRegion(
+        cursor: widget.onTap != null
+            ? SystemMouseCursors.click
+            : SystemMouseCursors.basic,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: widget.onTap == null
+              ? null
+              : (_) => setState(() => _pressed = true),
+          onTapUp: widget.onTap == null
+              ? null
+              : (_) => setState(() => _pressed = false),
+          onTapCancel: widget.onTap == null
+              ? null
+              : () => setState(() => _pressed = false),
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            decoration: ShapeDecoration(
+              color: hoverFill,
+              shape: AppShape.control,
+            ),
+            padding: EdgeInsets.symmetric(
+              horizontal: widget.immersive ? 16 : 14,
+              vertical: widget.immersive ? 12 : 10,
+            ),
+            child: AnimatedOpacity(
+              duration: const Duration(milliseconds: 360),
+              curve: _fluidCurve,
+              opacity: targetOpacity,
+              child: AnimatedScale(
+                duration: const Duration(milliseconds: 380),
+                curve: _fluidCurve,
+                alignment: Alignment.centerLeft,
+                scale: targetScale,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (widget.displayMode !=
+                            LyricsDisplayMode.translationOnly ||
+                        !hasTranslation)
+                      Text(
+                        widget.line.originalText,
+                        style: primaryStyle,
                       ),
+                    if (widget.displayMode == LyricsDisplayMode.bilingual &&
+                        hasTranslation)
+                      SizedBox(height: widget.immersive ? 5 : 4),
+                    if (widget.displayMode != LyricsDisplayMode.originalOnly &&
+                        hasTranslation)
+                      Text(
+                        widget.line.translatedText!,
+                        style: translationStyle,
+                      ),
+                  ],
                 ),
-              if (displayMode == LyricsDisplayMode.bilingual && hasTranslation)
-                const SizedBox(height: 4),
-              if (displayMode != LyricsDisplayMode.originalOnly &&
-                  hasTranslation)
-                Text(
-                  line.translatedText!,
-                  style:
-                      (displayMode == LyricsDisplayMode.translationOnly
-                              ? (isActive
-                                    ? AppTextStyle.title3
-                                    : AppTextStyle.body)
-                              : AppTextStyle.subheadline)
-                          .of(
-                            context,
-                            emphasized: isActive,
-                            color:
-                                displayMode == LyricsDisplayMode.translationOnly
-                                ? primaryTextColor
-                                : secondaryTextColor,
-                          ),
-                ),
-            ],
+              ),
+            ),
           ),
         ),
       ),

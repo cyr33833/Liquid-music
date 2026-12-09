@@ -1,19 +1,12 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart'
-    show
-        ColorScheme,
-        Colors,
-        RoundSliderThumbShape,
-        Scaffold,
-        Slider,
-        SliderTheme,
-        SliderThemeData,
-        Theme;
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
+    show ColorScheme, Colors, Scaffold, Theme;
+import 'package:flutter/services.dart' show HapticFeedback, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart' hide RepeatMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rust_core/rust_core.dart' show ParsedLyricsDocument;
@@ -39,8 +32,11 @@ Future<void> showNowPlayingModal(
 }) async {
   final container = ProviderScope.containerOf(context, listen: false);
   final isMobile =
-      Platform.isAndroid || MediaQuery.sizeOf(context).width < 700;
+      Platform.isAndroid ||
+      MediaQuery.sizeOf(context).width < LiquidNavigationShell.desktopBreakpoint;
   final initialBrightness = Theme.of(context).brightness;
+
+  container.read(appUiProvider.notifier).pushImmersiveOverlay();
 
   try {
     await Navigator.of(context).push(
@@ -69,13 +65,7 @@ Future<void> showNowPlayingModal(
           }
           return FadeTransition(
             opacity: curved,
-            child: SlideTransition(
-              position: Tween<Offset>(
-                begin: const Offset(0, 0.03),
-                end: Offset.zero,
-              ).animate(curved),
-              child: child,
-            ),
+            child: child,
           );
         },
       ),
@@ -91,7 +81,9 @@ Future<void> showNowPlayingModal(
       );
     }
     try {
-      container.read(appUiProvider.notifier).setDesktopBackdropActive(false);
+      final uiNotifier = container.read(appUiProvider.notifier);
+      uiNotifier.setDesktopBackdropActive(false);
+      uiNotifier.popImmersiveOverlay();
     } catch (_) {}
   }
 }
@@ -228,7 +220,9 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
     final cs = Theme.of(context).colorScheme;
     final isDark = cs.brightness == Brightness.dark;
     final isMobileViewport =
-        Platform.isAndroid || MediaQuery.sizeOf(context).width < 700;
+        Platform.isAndroid ||
+        MediaQuery.sizeOf(context).width <
+            LiquidNavigationShell.desktopBreakpoint;
     final isFlutterTest = Platform.environment.containsKey('FLUTTER_TEST');
     final useAcrylic =
         !isMobileViewport &&
@@ -291,14 +285,22 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
     final isDark = cs.brightness == Brightness.dark;
     final pageBg = SurfaceLevel.page.colorOf(cs);
     final seedColor = activeTrack?.seedColor ?? uiState.seedColor;
+    final artPath = activeTrack?.artworkCachePath;
+    final hasArtworkBackdrop =
+        !useAcrylic &&
+        artPath != null &&
+        artPath.isNotEmpty &&
+        File(artPath).existsSync() &&
+        uiState.glassMode == LiquidGlassMode.standard;
 
     final backPill = PressSurface(
       key: const ValueKey('now_playing_close_btn'),
-      fill: useAcrylic
-          ? cs.onSurface.withValues(alpha: 0.08)
-          : SurfaceLevel.block.colorOf(cs),
-      shape: AppShape.full,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      fill: cs.neutralSelectedSurface,
+      shape: AppShape.all(
+        AppCorner.control,
+        side: BorderSide(color: cs.neutralSelectedBorder, width: 1.0),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       onPressed: () => Navigator.of(context).pop(),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -306,7 +308,7 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
           GlyphIcon(
             AppGlyphs.chevronDown,
             size: 14,
-            color: cs.onSurface,
+            color: cs.neutralSelectedForeground,
           ),
           const SizedBox(width: 6),
           Text(
@@ -314,7 +316,7 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
             style: AppTextStyle.caption1.of(
               context,
               emphasized: true,
-              color: cs.onSurface,
+              color: cs.neutralSelectedForeground,
             ),
           ),
         ],
@@ -323,7 +325,9 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
 
     final Widget topBar = Platform.isWindows
         ? DesktopWindowTitleStrip(
-            height: 44.0,
+            height: DesktopWindowTitleStrip.defaultHeight,
+            backgroundColor: Colors.transparent,
+            showWindowControls: !uiState.fullscreenLyricsOpen,
             alwaysOnTop: uiState.alwaysOnTop,
             onToggleAlwaysOnTop: () => unawaited(uiNotifier.toggleAlwaysOnTop()),
             onCloseWindow: () {
@@ -348,23 +352,37 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
         colors: useAcrylic
             ? (isDark
                   ? [
-                      seedColor.withValues(alpha: 0.16),
-                      cs.surface.withValues(alpha: 0.28),
-                      cs.surface.withValues(alpha: 0.34),
+                      Color.lerp(
+                        cs.surface,
+                        seedColor,
+                        0.20,
+                      )!
+                          .withValues(alpha: 0.72),
+                      cs.surface.withValues(alpha: 0.78),
+                      cs.surface.withValues(alpha: 0.84),
                     ]
                   : [
-                      seedColor.withValues(alpha: 0.12),
-                      cs.surface.withValues(alpha: 0.34),
-                      cs.surface.withValues(alpha: 0.42),
+                      Color.lerp(
+                        cs.surface,
+                        seedColor,
+                        0.14,
+                      )!
+                          .withValues(alpha: 0.76),
+                      cs.surface.withValues(alpha: 0.82),
+                      cs.surface.withValues(alpha: 0.88),
                     ])
             : [
-                seedColor.withValues(alpha: isDark ? 0.18 : 0.12),
-                pageBg,
-                pageBg,
+                seedColor.withValues(alpha: isDark ? 0.20 : 0.12),
+                pageBg.withValues(alpha: hasArtworkBackdrop ? 0.72 : 1.0),
+                pageBg.withValues(alpha: hasArtworkBackdrop ? 0.88 : 1.0),
               ],
         stops: const [0.0, 0.55, 1.0],
       ),
     );
+
+    final topInset = Platform.isWindows
+        ? DesktopWindowTitleStrip.defaultHeight
+        : 48.0;
 
     return CallbackShortcuts(
       bindings: {
@@ -375,29 +393,73 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
         autofocus: true,
         child: Scaffold(
           backgroundColor: useAcrylic ? Colors.transparent : pageBg,
-          body: DecoratedBox(
-            decoration: decoration,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                topBar,
-                Expanded(
+          body: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (!useAcrylic) Positioned.fill(child: ColoredBox(color: pageBg)),
+              if (hasArtworkBackdrop)
+                Positioned.fill(
+                  child: Opacity(
+                    opacity: isDark ? 0.16 : 0.08,
+                    child: ImageFiltered(
+                      imageFilter: ImageFilter.blur(sigmaX: 60, sigmaY: 60),
+                      child: Image.file(
+                        File(artPath),
+                        fit: BoxFit.cover,
+                        gaplessPlayback: true,
+                        cacheWidth: 256,
+                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                      ),
+                    ),
+                  ),
+                ),
+              Positioned.fill(
+                child: DecoratedBox(decoration: decoration),
+              ),
+              Positioned.fill(
+                child: Padding(
+                  padding: EdgeInsets.only(top: topInset),
                   child: Center(
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 1280),
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(40, 12, 40, 28),
-                        child: LayoutBuilder(
-                          builder: (context, constraints) {
-                            final artSize =
-                                (constraints.maxHeight * 0.34).clamp(190.0, 250.0);
-                            return Row(
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final isCompactDesktop = constraints.maxWidth < 960;
+                          final hPad = isCompactDesktop ? 24.0 : 40.0;
+                          final dividerGap = isCompactDesktop ? 20.0 : 32.0;
+                          final innerWidth = math.max(
+                            0.0,
+                            constraints.maxWidth - hPad * 2,
+                          );
+                          final innerHeight = math.max(
+                            0.0,
+                            constraints.maxHeight - 40.0,
+                          );
+                          final leftColWidth =
+                              (innerWidth - dividerGap * 2 - 1.0) * (5 / 12);
+                          final maxArtByWidth = math.max(
+                            156.0,
+                            leftColWidth - 28.0,
+                          );
+                          final maxArtByHeight =
+                              (innerHeight * 0.38).clamp(160.0, 286.0);
+                          final artSize = math
+                              .min(maxArtByWidth, maxArtByHeight)
+                              .clamp(156.0, 286.0);
+
+                          return Padding(
+                            padding: EdgeInsets.fromLTRB(hPad, 12, hPad, 28),
+                            child: Row(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 Expanded(
                                   flex: 5,
                                   child: Center(
                                     child: SingleChildScrollView(
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: isCompactDesktop ? 10 : 14,
+                                        vertical: 10,
+                                      ),
                                       child: _buildLeftPlayerColumn(
                                         context,
                                         cs: cs,
@@ -409,14 +471,13 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
                                         safeTotalMs: safeTotalMs,
                                         effectivePosMs: effectivePosMs,
                                         artworkSize: artSize,
-                                        translucentPanels: useAcrylic,
                                       ),
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: 32),
+                                SizedBox(width: dividerGap),
                                 const HairlineDivider(vertical: true),
-                                const SizedBox(width: 32),
+                                SizedBox(width: dividerGap),
                                 Expanded(
                                   flex: 7,
                                   child: _buildRightLyricsColumn(
@@ -424,6 +485,7 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
                                     cs: cs,
                                     uiState: uiState,
                                     uiNotifier: uiNotifier,
+                                    activeTrack: activeTrack,
                                     playbackState: playbackState,
                                     playbackNotifier: playbackNotifier,
                                     parsedDoc: parsedDoc,
@@ -433,15 +495,21 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
                                   ),
                                 ),
                               ],
-                            );
-                          },
-                        ),
+                            ),
+                          );
+                        },
                       ),
                     ),
                   ),
                 ),
-              ],
-            ),
+              ),
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: topBar,
+              ),
+            ],
           ),
         ),
       ),
@@ -458,83 +526,122 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
     required LibraryNotifier libraryNotifier,
     required int safeTotalMs,
     required double effectivePosMs,
-    double artworkSize = 196,
-    bool translucentPanels = false,
+    double artworkSize = 220,
   }) {
     final seedColor = activeTrack?.seedColor ?? cs.primary;
     final posLabel = TrackModel.formatMilliseconds(effectivePosMs.round());
     final durLabel = TrackModel.formatMilliseconds(safeTotalMs);
     final isDark = cs.brightness == Brightness.dark;
+    final speedIsModified = (playbackState.speed - 1.0).abs() >= 0.05;
+    final compactTransport = artworkSize < 190;
+    final modeBtnSize = compactTransport ? 34.0 : 38.0;
+    final skipBtnSize = compactTransport ? 40.0 : 44.0;
+    final playBtnSize = compactTransport ? 50.0 : 56.0;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const SizedBox(height: 6),
-        Stack(
-          alignment: Alignment.center,
-          children: [
-            ScallopedShapeBadge(
-              lobes: 12,
-              amplitude: 0.055,
-              color: seedColor.withValues(alpha: 0.14),
-              size: artworkSize + 30,
-            ),
-            TrackArtworkBox(
-              seedColor: seedColor,
-              artworkPath: activeTrack?.artworkCachePath,
-              size: artworkSize,
-              corner: AppCorner.xl,
-              isActive: playbackState.isPlaying,
-            ),
-          ],
-        ),
-        const SizedBox(height: 18),
-        Text(
-          activeTrack?.title ?? uiFallbackTitle(ref),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
-          style: AppTextStyle.title2.of(context, emphasized: true),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          activeTrack == null
-              ? 'Liquid Audio Engine'
-              : '${activeTrack.artist} · ${activeTrack.album}',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
-          style: AppTextStyle.subheadline.of(
-            context,
-            color: cs.onSurfaceVariant,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 380),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(height: 6),
+          TrackArtworkBox(
+            seedColor: seedColor,
+            artworkPath: activeTrack?.artworkCachePath,
+            size: artworkSize,
+            corner: AppCorner.card,
+            glassRim: true,
+            isActive: playbackState.isPlaying,
+            shadows: [
+              BoxShadow(
+                color: seedColor.withValues(alpha: isDark ? 0.34 : 0.24),
+                blurRadius: 42,
+                spreadRadius: -6,
+                offset: const Offset(0, 18),
+              ),
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.38 : 0.14),
+                blurRadius: 16,
+                spreadRadius: -4,
+                offset: const Offset(0, 8),
+              ),
+            ],
           ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          activeTrack?.formatBadge ?? 'Lossless Ready',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: AppTextStyle.caption1
-              .of(context, color: cs.onSurfaceVariant)
-              .copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
-        ),
-        const SizedBox(height: 16),
+          const SizedBox(height: 22),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      activeTrack?.title ?? uiFallbackTitle(ref),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyle.title2.of(context, emphasized: true),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      activeTrack == null
+                          ? 'Liquid Audio Engine'
+                          : '${activeTrack.artist} · ${activeTrack.album}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyle.subheadline.of(
+                        context,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (activeTrack != null) ...[
+                const SizedBox(width: 8),
+                PrismIconButton(
+                  glyph: AppGlyphs.heart,
+                  tooltip: isFavorite ? '取消收藏' : '加入收藏',
+                  ghost: true,
+                  active: isFavorite,
+                  activeForegroundColor: cs.destructive,
+                  size: 36,
+                  onPressed: () {
+                    libraryNotifier.toggleFavorite(activeTrack.id);
+                    playbackNotifier.syncQueueFromLibrary(
+                      ref.read(libraryProvider).tracks,
+                    );
+                  },
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 6),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              activeTrack?.formatBadge ?? 'Lossless Ready',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyle.caption2
+                  .of(context, color: cs.onSurfaceVariant)
+                  .copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+            ),
+          ),
+          const SizedBox(height: 14),
 
-        // Interactive seek bar
-        SliderTheme(
-          data: SliderThemeData(
-            trackHeight: 4,
-            activeTrackColor: cs.primary,
-            inactiveTrackColor: cs.onSurface.opacity12,
-            thumbColor: cs.primary,
-            overlayColor: cs.primary.opacity12,
-            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-          ),
-          child: Slider(
+          // Hover-expanding seek bar
+          FluidTrackSlider(
             value: effectivePosMs,
             min: 0.0,
             max: safeTotalMs.toDouble(),
+            activeColor: cs.primary,
+            inactiveColor: cs.onSurface.opacity12,
+            thumbColor: isDark ? Colors.white : cs.primary,
+            restingTrackHeight: 3.5,
+            activeTrackHeight: 6.0,
+            thumbRadius: 6.5,
+            semanticLabel: '播放进度',
             onChanged: (v) {
               setState(() => _draggingSeekMs = v);
             },
@@ -543,10 +650,7 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
               unawaited(playbackNotifier.seekTo(v.round()));
             },
           ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          child: Row(
+          Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
@@ -567,114 +671,128 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
               ),
             ],
           ),
-        ),
-        const SizedBox(height: 14),
+          const SizedBox(height: 14),
 
-        // Main transport controls
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          alignment: WrapAlignment.center,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            PrismIconButton(
-              glyph: AppGlyphs.shuffle,
-              tooltip: playbackState.isShuffle ? '随机播放已开启' : '开启随机播放',
-              filled: playbackState.isShuffle,
-              size: 36,
-              onPressed: playbackNotifier.toggleShuffle,
-            ),
-            PrismIconButton(
-              glyph: AppGlyphs.skipPrevious,
-              tooltip: '上一首',
-              size: 40,
-              onPressed: playbackNotifier.playPrevious,
-            ),
-            PrismIconButton(
-              glyph: playbackState.isPlaying
-                  ? AppGlyphs.pause
-                  : AppGlyphs.play,
-              tooltip: playbackState.isPlaying ? '暂停' : '播放',
-              filled: true,
-              size: 50,
-              onPressed: playbackNotifier.togglePlayPause,
-            ),
-            PrismIconButton(
-              glyph: AppGlyphs.skipNext,
-              tooltip: '下一首',
-              size: 40,
-              onPressed: playbackNotifier.playNext,
-            ),
-            PrismIconButton(
-              glyph: AppGlyphs.repeat,
-              tooltip: '循环模式: ${playbackState.repeatMode.label}',
-              filled: playbackState.repeatMode != RepeatMode.off,
-              size: 36,
-              onPressed: playbackNotifier.cycleRepeatMode,
-            ),
-            if (activeTrack != null)
+          // Symmetrical 5-button transport hierarchy
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
               PrismIconButton(
-                glyph: AppGlyphs.heart,
-                tooltip: isFavorite ? '取消收藏' : '加入收藏',
-                filled: isFavorite,
-                size: 36,
-                onPressed: () {
-                  libraryNotifier.toggleFavorite(activeTrack.id);
-                  playbackNotifier.syncQueueFromLibrary(
-                    ref.read(libraryProvider).tracks,
-                  );
-                },
+                glyph: AppGlyphs.shuffle,
+                tooltip: playbackState.isShuffle ? '随机播放已开启' : '开启随机播放',
+                ghost: true,
+                active: playbackState.isShuffle,
+                showActiveDot: true,
+                size: modeBtnSize,
+                onPressed: playbackNotifier.toggleShuffle,
               ),
-          ],
-        ),
-        const SizedBox(height: 14),
+              PrismIconButton(
+                glyph: AppGlyphs.skipPrevious,
+                tooltip: '上一首',
+                ghost: true,
+                circular: true,
+                foregroundColor: cs.onSurface,
+                size: skipBtnSize,
+                onPressed: playbackNotifier.playPrevious,
+              ),
+              PrismIconButton(
+                glyph: playbackState.isPlaying
+                    ? AppGlyphs.pause
+                    : AppGlyphs.play,
+                tooltip: playbackState.isPlaying ? '暂停' : '播放',
+                filled: true,
+                size: playBtnSize,
+                shadows: [
+                  BoxShadow(
+                    color: cs.primary.withValues(alpha: 0.30),
+                    blurRadius: 18,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+                onPressed: playbackNotifier.togglePlayPause,
+              ),
+              PrismIconButton(
+                glyph: AppGlyphs.skipNext,
+                tooltip: '下一首',
+                ghost: true,
+                circular: true,
+                foregroundColor: cs.onSurface,
+                size: skipBtnSize,
+                onPressed: playbackNotifier.playNext,
+              ),
+              PrismIconButton(
+                glyph: playbackState.repeatMode == RepeatMode.one
+                    ? AppGlyphs.repeatOne
+                    : AppGlyphs.repeat,
+                tooltip: '循环模式: ${playbackState.repeatMode.label}',
+                ghost: true,
+                active: playbackState.repeatMode != RepeatMode.off,
+                showActiveDot: true,
+                size: modeBtnSize,
+                onPressed: playbackNotifier.cycleRepeatMode,
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
 
-        // Volume + Speed + Candidate Lookup
-        SuperellipseBox(
-          color: translucentPanels
-              ? cs.onSurface.withValues(alpha: isDark ? 0.08 : 0.06)
-              : SurfaceLevel.block.colorOf(cs),
-          corner: AppCorner.md,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Row(
+          // Frameless lightweight volume + speed capsule
+          Row(
             children: [
               GlyphIcon(
                 AppGlyphs.volume,
-                size: 16,
+                size: 15,
                 color: cs.onSurfaceVariant,
               ),
+              const SizedBox(width: 10),
               Expanded(
-                child: SliderTheme(
-                  data: SliderThemeData(
-                    trackHeight: 3,
-                    activeTrackColor: cs.primary,
-                    inactiveTrackColor: cs.onSurface.opacity12,
-                    thumbColor: cs.primary,
-                    thumbShape: const RoundSliderThumbShape(
-                      enabledThumbRadius: 5,
-                    ),
-                  ),
-                  child: Slider(
-                    value: playbackState.volume.clamp(0.0, 1.0),
-                    onChanged: (v) {
-                      unawaited(playbackNotifier.setVolume(v));
-                    },
-                  ),
+                child: FluidTrackSlider(
+                  value: playbackState.volume.clamp(0.0, 1.0),
+                  activeColor: cs.onSurface.opacity80,
+                  inactiveColor: cs.onSurface.opacity12,
+                  thumbColor: isDark ? Colors.white : cs.onSurface,
+                  restingTrackHeight: 3.0,
+                  activeTrackHeight: 6.0,
+                  thumbRadius: 5.5,
+                  semanticLabel: '音量',
+                  onChanged: (v) {
+                    unawaited(playbackNotifier.setVolume(v));
+                  },
+                  onChangeEnd: (v) {
+                    unawaited(playbackNotifier.setVolume(v));
+                  },
                 ),
               ),
+              const SizedBox(width: 10),
               PressSurface(
-                fill: SurfaceLevel.inset.colorOf(cs),
-                shape: AppShape.full,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
+                fill: const Color(0x00000000),
+                look: PressLook.tactile,
+                shape: AppShape.all(
+                  AppCorner.full,
+                  side: BorderSide(
+                    color: speedIsModified
+                        ? cs.primary.withValues(alpha: 0.35)
+                        : cs.onSurface.opacity12,
+                    width: 1.0,
+                  ),
                 ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 9,
+                  vertical: 3,
+                ),
+                semanticLabel: '切换倍速',
                 onPressed: () =>
                     _cycleSpeed(playbackNotifier, playbackState.speed),
                 child: Text(
                   '${playbackState.speed.toStringAsFixed(playbackState.speed == 1.0 ? 1 : 2)}x',
-                  style: AppTextStyle.caption1
-                      .of(context, emphasized: true, color: cs.onSurface)
+                  style: AppTextStyle.caption2
+                      .of(
+                        context,
+                        emphasized: speedIsModified,
+                        color: speedIsModified
+                            ? cs.primary
+                            : cs.onSurfaceVariant,
+                      )
                       .copyWith(
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
@@ -682,18 +800,8 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
               ),
             ],
           ),
-        ),
-        if (activeTrack != null) ...[
-          const SizedBox(height: 10),
-          PrismButton(
-            label: '候选歌词/封面匹配与双语注入',
-            glyph: AppGlyphs.sparkles,
-            onPressed: () {
-              unawaited(showCandidateLookupDialog(context, ref, activeTrack));
-            },
-          ),
         ],
-      ],
+      ),
     );
   }
 
@@ -702,6 +810,7 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
     required ColorScheme cs,
     required AppUiState uiState,
     required AppUiNotifier uiNotifier,
+    TrackModel? activeTrack,
     required PlaybackState playbackState,
     required PlaybackNotifier playbackNotifier,
     required ParsedLyricsDocument parsedDoc,
@@ -725,7 +834,7 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
             GlyphIcon(
               AppGlyphs.lyrics,
               size: 18,
-              color: cs.primary,
+              color: cs.onSurfaceVariant,
             ),
             const SizedBox(width: 8),
             Text(
@@ -734,8 +843,10 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
             ),
           ],
         ),
-        Row(
-          mainAxisSize: MainAxisSize.min,
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             ConnectedSegmentBar<LyricsDisplayMode>(
               values: LyricsDisplayMode.values,
@@ -744,11 +855,24 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
               labelBuilder: (m) => m.label,
               onChanged: uiNotifier.setLyricsDisplayMode,
             ),
-            const SizedBox(width: 8),
+            if (activeTrack != null)
+              PrismIconButton(
+                key: const ValueKey('now_playing_lookup_btn'),
+                glyph: AppGlyphs.sparkles,
+                tooltip: '匹配歌词/封面与双语注入',
+                ghost: true,
+                size: 34,
+                onPressed: () {
+                  unawaited(
+                    showCandidateLookupDialog(context, ref, activeTrack),
+                  );
+                },
+              ),
             PrismIconButton(
               key: const ValueKey('open_fullscreen_lyrics_btn'),
-              glyph: AppGlyphs.maximize,
+              glyph: AppGlyphs.expand,
               tooltip: '全屏歌词',
+              ghost: true,
               size: 34,
               onPressed: () {
                 unawaited(
@@ -760,16 +884,15 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
                 );
               },
             ),
-            if (showCloseButton) ...[
-              const SizedBox(width: 8),
+            if (showCloseButton)
               PrismIconButton(
                 key: const ValueKey('now_playing_close_btn'),
                 glyph: AppGlyphs.close,
                 tooltip: '关闭',
+                ghost: true,
                 size: 34,
                 onPressed: () => Navigator.of(context).pop(),
               ),
-            ],
           ],
         ),
       ],
@@ -826,21 +949,35 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
     required ParsedLyricsDocument parsedDoc,
   }) {
     final cs = Theme.of(context).colorScheme;
+    final isDark = cs.brightness == Brightness.dark;
     final pageBg = SurfaceLevel.page.colorOf(cs);
     final seedColor = activeTrack?.seedColor ?? uiState.seedColor;
+    final artPath = activeTrack?.artworkCachePath;
+    final hasArtworkBackdrop =
+        artPath != null &&
+        artPath.isNotEmpty &&
+        File(artPath).existsSync() &&
+        uiState.glassMode == LiquidGlassMode.standard;
     final posLabel = TrackModel.formatMilliseconds(effectivePosMs.round());
     final durLabel = TrackModel.formatMilliseconds(safeTotalMs);
     final activeIdx = findActiveLyricIndexSafe(
       parsedDoc,
       effectivePosMs.round(),
     );
-    final previewLine = parsedDoc.lines.isEmpty
-        ? '轻触打开全屏歌词'
-        : parsedDoc
-              .lines[activeIdx.clamp(0, parsedDoc.lines.length - 1)]
-              .originalText;
+    final activeLine = parsedDoc.lines.isEmpty
+        ? null
+        : parsedDoc.lines[activeIdx.clamp(0, parsedDoc.lines.length - 1)];
+    final previewLine = activeLine?.originalText ?? '轻触打开全屏歌词';
+    final rawTranslation = activeLine?.translatedText?.trim();
+    final previewTranslation =
+        (rawTranslation != null &&
+            rawTranslation.isNotEmpty &&
+            uiState.lyricsDisplayMode != LyricsDisplayMode.originalOnly)
+        ? rawTranslation
+        : null;
 
     void openLyrics() {
+      unawaited(HapticFeedback.selectionClick());
       unawaited(
         showFullScreenLyricsPage(
           context,
@@ -852,220 +989,308 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
 
     return Scaffold(
       backgroundColor: pageBg,
-      body: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              seedColor.withValues(
-                alpha: cs.brightness == Brightness.dark ? 0.24 : 0.16,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          Positioned.fill(child: ColoredBox(color: pageBg)),
+          if (hasArtworkBackdrop)
+            Positioned.fill(
+              child: Opacity(
+                opacity: isDark ? 0.18 : 0.10,
+                child: ImageFiltered(
+                  imageFilter: ImageFilter.blur(sigmaX: 56, sigmaY: 56),
+                  child: Image.file(
+                    File(artPath),
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                    cacheWidth: 256,
+                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                  ),
+                ),
               ),
-              pageBg,
-              pageBg,
-            ],
-            stops: const [0.0, 0.52, 1.0],
+            ),
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    seedColor.withValues(alpha: isDark ? 0.24 : 0.14),
+                    pageBg.withValues(alpha: hasArtworkBackdrop ? 0.78 : 1.0),
+                    pageBg.withValues(alpha: hasArtworkBackdrop ? 0.92 : 1.0),
+                  ],
+                  stops: const [0.0, 0.50, 1.0],
+                ),
+              ),
+            ),
           ),
-        ),
-        child: SafeArea(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final artSize = math
-                  .min(constraints.maxWidth - 64, constraints.maxHeight * 0.34)
-                  .clamp(160.0, 290.0);
-              final useScroll = constraints.maxHeight < 640;
+          SafeArea(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final compactHeight = constraints.maxHeight < 680;
+                final artSize = math
+                    .min(
+                      constraints.maxWidth - 56,
+                      constraints.maxHeight * (compactHeight ? 0.30 : 0.35),
+                    )
+                    .clamp(156.0, 310.0);
+                final useScroll = constraints.maxHeight < 600;
 
-              final contentChildren = <Widget>[
-                // Top navigation & lossless badge
-                Row(
-                  children: [
-                    PrismIconButton(
-                      key: const ValueKey('now_playing_close_btn'),
-                      glyph: AppGlyphs.chevronDown,
-                      tooltip: '收起',
-                      size: 38,
-                      onPressed: () => Navigator.of(context).pop(),
-                    ),
-                    Expanded(
-                      child: Center(
-                        child: SuperellipseBox(
-                          color: SurfaceLevel.block.colorOf(cs),
-                          corner: AppCorner.full,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 5,
-                          ),
-                          child: Text(
-                            activeTrack?.formatBadge ?? 'Lossless Ready',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTextStyle.caption2
-                                .of(
-                                  context,
-                                  emphasized: true,
-                                  color: cs.onSurfaceVariant,
-                                )
-                                .copyWith(
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                ),
+                final contentChildren = <Widget>[
+                  GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onVerticalDragEnd: (details) {
+                      if ((details.primaryVelocity ?? 0) > 360) {
+                        Navigator.of(context).pop();
+                      }
+                    },
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Center(
+                          child: DecoratedBox(
+                            decoration: ShapeDecoration(
+                              color: cs.onSurface.withValues(alpha: 0.22),
+                              shape: AppShape.full,
+                            ),
+                            child: const SizedBox(width: 36, height: 4),
                           ),
                         ),
-                      ),
-                    ),
-                    if (activeTrack != null)
-                      PrismIconButton(
-                        glyph: AppGlyphs.sparkles,
-                        tooltip: '匹配歌词/封面',
-                        size: 38,
-                        onPressed: () {
-                          unawaited(
-                            showCandidateLookupDialog(
-                              context,
-                              ref,
-                              activeTrack,
+                        SizedBox(height: compactHeight ? 4 : 8),
+                        // Top navigation & lossless badge
+                        Row(
+                          children: [
+                            PrismIconButton(
+                              key: const ValueKey('now_playing_close_btn'),
+                              glyph: AppGlyphs.chevronDown,
+                              tooltip: '收起',
+                              ghost: true,
+                              size: 38,
+                              onPressed: () => Navigator.of(context).pop(),
                             ),
-                          );
-                        },
-                      )
-                    else
-                      const SizedBox(width: 38),
-                  ],
-                ),
-                if (!useScroll) const Spacer(flex: 2) else const SizedBox(height: 16),
-
-                // Pure clean Hero Cover Art
-                Center(
-                  child: DecoratedBox(
-                    decoration: ShapeDecoration(
-                      shape: AppShape.xl,
-                      shadows: [
-                        BoxShadow(
-                          color: seedColor.withValues(alpha: 0.24),
-                          blurRadius: 32,
-                          offset: const Offset(0, 14),
+                            Expanded(
+                              child: Center(
+                                child: SuperellipseBox(
+                                  color: SurfaceLevel.block.colorOf(cs),
+                                  corner: AppCorner.full,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 5,
+                                  ),
+                                  child: Text(
+                                    activeTrack?.formatBadge ??
+                                        'Lossless Ready',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTextStyle.caption2
+                                        .of(
+                                          context,
+                                          emphasized: true,
+                                          color: cs.onSurfaceVariant,
+                                        )
+                                        .copyWith(
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            if (activeTrack != null)
+                              PrismIconButton(
+                                key: const ValueKey('now_playing_lookup_btn'),
+                                glyph: AppGlyphs.sparkles,
+                                tooltip: '匹配歌词/封面与双语注入',
+                                ghost: true,
+                                size: 38,
+                                onPressed: () {
+                                  unawaited(
+                                    showCandidateLookupDialog(
+                                      context,
+                                      ref,
+                                      activeTrack,
+                                    ),
+                                  );
+                                },
+                              )
+                            else
+                              const SizedBox(width: 38),
+                          ],
+                        ),
+                        SizedBox(height: compactHeight ? 8 : 16),
+                        // Pure clean Hero Cover Art with Ambient Shadow & 1px Glass Rim
+                        Center(
+                          child: TrackArtworkBox(
+                            seedColor: seedColor,
+                            artworkPath: activeTrack?.artworkCachePath,
+                            size: artSize,
+                            corner: AppCorner.card,
+                            glassRim: true,
+                            shadows: [
+                              BoxShadow(
+                                color: seedColor.withValues(
+                                  alpha: isDark ? 0.34 : 0.24,
+                                ),
+                                blurRadius: 36,
+                                spreadRadius: -6,
+                                offset: const Offset(0, 16),
+                              ),
+                              BoxShadow(
+                                color: Colors.black.withValues(
+                                  alpha: isDark ? 0.34 : 0.14,
+                                ),
+                                blurRadius: 16,
+                                spreadRadius: -4,
+                                offset: const Offset(0, 8),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
-                    child: TrackArtworkBox(
-                      seedColor: seedColor,
-                      artworkPath: activeTrack?.artworkCachePath,
-                      size: artSize,
-                      corner: AppCorner.xl,
-                    ),
                   ),
-                ),
-                if (!useScroll) const Spacer(flex: 2) else const SizedBox(height: 20),
+                  if (!useScroll)
+                    const Spacer(flex: 2)
+                  else
+                    const SizedBox(height: 18),
 
-                // Prominent Song Title & Artist Row
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            activeTrack?.title ?? uiFallbackTitle(ref),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTextStyle.title1.of(
-                              context,
-                              emphasized: true,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            activeTrack == null
-                                ? uiState.activeTrack.artist
-                                : '${activeTrack.artist} · ${activeTrack.album}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTextStyle.callout.of(
-                              context,
-                              color: cs.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (activeTrack != null) ...[
-                      const SizedBox(width: 12),
-                      PrismIconButton(
-                        glyph: AppGlyphs.heart,
-                        tooltip: isFavorite ? '取消收藏' : '加入收藏',
-                        filled: isFavorite,
-                        size: 40,
-                        onPressed: () {
-                          libraryNotifier.toggleFavorite(activeTrack.id);
-                          playbackNotifier.syncQueueFromLibrary(
-                            ref.read(libraryProvider).tracks,
-                          );
-                        },
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 14),
-
-                // Interactive single-line live lyric preview strip -> Full-Screen Lyrics
-                PressSurface(
-                  fill: SurfaceLevel.block.colorOf(cs),
-                  shape: AppShape.md,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  onPressed: openLyrics,
-                  child: Row(
+                  // Prominent Song Title & Artist Row
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      GlyphIcon(
-                        AppGlyphs.lyrics,
-                        size: 16,
-                        color: cs.primary,
-                      ),
-                      const SizedBox(width: 8),
                       Expanded(
-                        child: Text(
-                          previewLine,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTextStyle.subheadline.of(
-                            context,
-                            emphasized: true,
-                            color: cs.onSurface,
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              activeTrack?.title ?? uiFallbackTitle(ref),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyle.title1.of(
+                                context,
+                                emphasized: true,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              activeTrack == null
+                                  ? uiState.activeTrack.artist
+                                  : '${activeTrack.artist} · ${activeTrack.album}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyle.callout.of(
+                                context,
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      GlyphIcon(
-                        AppGlyphs.chevronRight,
-                        size: 14,
-                        color: cs.onSurfaceVariant,
-                      ),
+                      if (activeTrack != null) ...[
+                        const SizedBox(width: 12),
+                        PrismIconButton(
+                          glyph: AppGlyphs.heart,
+                          tooltip: isFavorite ? '取消收藏' : '加入收藏',
+                          ghost: true,
+                          active: isFavorite,
+                          activeForegroundColor: cs.destructive,
+                          size: 40,
+                          onPressed: () {
+                            unawaited(HapticFeedback.selectionClick());
+                            libraryNotifier.toggleFavorite(activeTrack.id);
+                            playbackNotifier.syncQueueFromLibrary(
+                              ref.read(libraryProvider).tracks,
+                            );
+                          },
+                        ),
+                      ],
                     ],
                   ),
-                ),
-                const SizedBox(height: 14),
+                  SizedBox(height: compactHeight ? 8 : 12),
 
-                // Seek bar + Tabular timestamps
-                SliderTheme(
-                  data: SliderThemeData(
-                    trackHeight: 4,
-                    activeTrackColor: cs.primary,
-                    inactiveTrackColor: cs.onSurface.opacity12,
-                    thumbColor: cs.primary,
-                    overlayColor: cs.primary.opacity12,
-                    thumbShape: const RoundSliderThumbShape(
-                      enabledThumbRadius: 6,
+                  // Interactive bilingual live lyric preview strip -> Full-Screen Lyrics
+                  PressSurface(
+                    fill: cs.segmentTrackSurface,
+                    look: PressLook.tactile,
+                    shape: AppShape.all(
+                      AppCorner.control,
+                      side: BorderSide(
+                        color: cs.segmentTrackBorder,
+                        width: 1.0,
+                      ),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    onPressed: openLyrics,
+                    child: Row(
+                      children: [
+                        GlyphIcon(
+                          AppGlyphs.lyrics,
+                          size: 16,
+                          color: cs.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                previewLine,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTextStyle.subheadline.of(
+                                  context,
+                                  emphasized: true,
+                                  color: cs.onSurface,
+                                ),
+                              ),
+                              if (previewTranslation != null) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  previewTranslation,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTextStyle.caption1.of(
+                                    context,
+                                    color: (isDark ? Colors.white : cs.onSurface)
+                                        .withValues(alpha: 0.80),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        GlyphIcon(
+                          AppGlyphs.chevronRight,
+                          size: 14,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ],
                     ),
                   ),
-                  child: Slider(
+                  SizedBox(height: compactHeight ? 8 : 12),
+
+                  // Seek bar + Tabular timestamps
+                  FluidTrackSlider(
                     value: effectivePosMs,
                     min: 0.0,
                     max: safeTotalMs.toDouble(),
+                    activeColor: cs.primary,
+                    inactiveColor: cs.onSurface.opacity12,
+                    thumbColor: isDark ? Colors.white : cs.primary,
+                    restingTrackHeight: 3.5,
+                    activeTrackHeight: 6.0,
+                    thumbRadius: 7.0,
+                    hitHeight: compactHeight ? 30.0 : 36.0,
+                    enableHaptics: true,
+                    semanticLabel: '播放进度',
                     onChanged: (v) {
                       setState(() => _draggingSeekMs = v);
                     },
@@ -1074,10 +1299,7 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
                       unawaited(playbackNotifier.seekTo(v.round()));
                     },
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: Row(
+                  Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
@@ -1102,131 +1324,161 @@ class _NowPlayingModalState extends ConsumerState<NowPlayingModal> {
                       ),
                     ],
                   ),
-                ),
-                const SizedBox(height: 14),
+                  const SizedBox(height: 12),
 
-                // Main transport controls
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    PrismIconButton(
-                      glyph: AppGlyphs.shuffle,
-                      tooltip: playbackState.isShuffle ? '随机播放已开启' : '开启随机播放',
-                      filled: playbackState.isShuffle,
-                      size: 38,
-                      onPressed: playbackNotifier.toggleShuffle,
-                    ),
-                    PrismIconButton(
-                      glyph: AppGlyphs.skipPrevious,
-                      tooltip: '上一首',
-                      size: 46,
-                      onPressed: playbackNotifier.playPrevious,
-                    ),
-                    PrismIconButton(
-                      glyph: playbackState.isPlaying
-                          ? AppGlyphs.pause
-                          : AppGlyphs.play,
-                      tooltip: playbackState.isPlaying ? '暂停' : '播放',
-                      filled: true,
-                      size: 62,
-                      onPressed: playbackNotifier.togglePlayPause,
-                    ),
-                    PrismIconButton(
-                      glyph: AppGlyphs.skipNext,
-                      tooltip: '下一首',
-                      size: 46,
-                      onPressed: playbackNotifier.playNext,
-                    ),
-                    PrismIconButton(
-                      glyph: AppGlyphs.repeat,
-                      tooltip: '循环模式: ${playbackState.repeatMode.label}',
-                      filled: playbackState.repeatMode != RepeatMode.off,
-                      size: 38,
-                      onPressed: playbackNotifier.cycleRepeatMode,
-                    ),
-                  ],
-                ),
-                if (!useScroll) const Spacer() else const SizedBox(height: 16),
-
-                // Bottom menu bar with prominent Lyrics screen entry
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    PrismButton(
-                      key: const ValueKey('open_fullscreen_lyrics_btn'),
-                      label: '歌词',
-                      glyph: AppGlyphs.lyrics,
-                      filled: true,
-                      onPressed: openLyrics,
-                    ),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        PressSurface(
-                          fill: SurfaceLevel.block.colorOf(cs),
-                          shape: AppShape.full,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
-                          onPressed: () =>
-                              _cycleSpeed(playbackNotifier, playbackState.speed),
-                          child: Text(
-                            '${playbackState.speed.toStringAsFixed(playbackState.speed == 1.0 ? 1 : 2)}x',
-                            style: AppTextStyle.caption1
-                                .of(
-                                  context,
-                                  emphasized: true,
-                                  color: cs.onSurface,
-                                )
-                                .copyWith(
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                ),
-                          ),
-                        ),
-                        if (activeTrack != null) ...[
-                          const SizedBox(width: 8),
-                          PrismButton(
-                            label: '匹配',
-                            glyph: AppGlyphs.sparkles,
-                            onPressed: () {
-                              unawaited(
-                                showCandidateLookupDialog(
-                                  context,
-                                  ref,
-                                  activeTrack,
-                                ),
-                              );
-                            },
+                  // Main transport controls
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      PrismIconButton(
+                        glyph: AppGlyphs.shuffle,
+                        tooltip: playbackState.isShuffle
+                            ? '随机播放已开启'
+                            : '开启随机播放',
+                        ghost: true,
+                        active: playbackState.isShuffle,
+                        showActiveDot: true,
+                        size: 38,
+                        onPressed: () {
+                          unawaited(HapticFeedback.selectionClick());
+                          playbackNotifier.toggleShuffle();
+                        },
+                      ),
+                      PrismIconButton(
+                        glyph: AppGlyphs.skipPrevious,
+                        tooltip: '上一首',
+                        ghost: true,
+                        circular: true,
+                        foregroundColor: cs.onSurface,
+                        size: 46,
+                        onPressed: () {
+                          unawaited(HapticFeedback.selectionClick());
+                          playbackNotifier.playPrevious();
+                        },
+                      ),
+                      PrismIconButton(
+                        glyph: playbackState.isPlaying
+                            ? AppGlyphs.pause
+                            : AppGlyphs.play,
+                        tooltip: playbackState.isPlaying ? '暂停' : '播放',
+                        filled: true,
+                        size: 62,
+                        shadows: [
+                          BoxShadow(
+                            color: cs.primary.withValues(alpha: 0.30),
+                            blurRadius: 18,
+                            offset: const Offset(0, 6),
                           ),
                         ],
-                      ],
-                    ),
-                  ],
-                ),
-              ];
+                        onPressed: () {
+                          unawaited(HapticFeedback.lightImpact());
+                          playbackNotifier.togglePlayPause();
+                        },
+                      ),
+                      PrismIconButton(
+                        glyph: AppGlyphs.skipNext,
+                        tooltip: '下一首',
+                        ghost: true,
+                        circular: true,
+                        foregroundColor: cs.onSurface,
+                        size: 46,
+                        onPressed: () {
+                          unawaited(HapticFeedback.selectionClick());
+                          playbackNotifier.playNext();
+                        },
+                      ),
+                      PrismIconButton(
+                        glyph: playbackState.repeatMode == RepeatMode.one
+                            ? AppGlyphs.repeatOne
+                            : AppGlyphs.repeat,
+                        tooltip: '循环模式: ${playbackState.repeatMode.label}',
+                        ghost: true,
+                        active: playbackState.repeatMode != RepeatMode.off,
+                        showActiveDot: true,
+                        size: 38,
+                        onPressed: () {
+                          unawaited(HapticFeedback.selectionClick());
+                          playbackNotifier.cycleRepeatMode();
+                        },
+                      ),
+                    ],
+                  ),
+                  if (!useScroll) const Spacer() else const SizedBox(height: 14),
 
-              if (useScroll) {
-                return SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(24, 12, 24, 20),
+                  // Bottom menu bar with Lyrics entry & lightweight speed capsule
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      PrismButton(
+                        key: const ValueKey('open_fullscreen_lyrics_btn'),
+                        label: '歌词',
+                        glyph: AppGlyphs.lyrics,
+                        onPressed: openLyrics,
+                      ),
+                      PressSurface(
+                        fill: const Color(0x00000000),
+                        look: PressLook.tactile,
+                        shape: AppShape.all(
+                          AppCorner.full,
+                          side: BorderSide(
+                            color: (playbackState.speed - 1.0).abs() >= 0.05
+                                ? cs.primary.withValues(alpha: 0.35)
+                                : cs.onSurface.opacity12,
+                            width: 1.0,
+                          ),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 5,
+                        ),
+                        semanticLabel: '切换倍速',
+                        onPressed: () {
+                          unawaited(HapticFeedback.selectionClick());
+                          _cycleSpeed(playbackNotifier, playbackState.speed);
+                        },
+                        child: Text(
+                          '${playbackState.speed.toStringAsFixed(playbackState.speed == 1.0 ? 1 : 2)}x',
+                          style: AppTextStyle.caption1
+                              .of(
+                                context,
+                                emphasized:
+                                    (playbackState.speed - 1.0).abs() >= 0.05,
+                                color:
+                                    (playbackState.speed - 1.0).abs() >= 0.05
+                                    ? cs.primary
+                                    : cs.onSurfaceVariant,
+                              )
+                              .copyWith(
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ];
+
+                if (useScroll) {
+                  return SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: contentChildren,
+                    ),
+                  );
+                }
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: contentChildren,
                   ),
                 );
-              }
-              return Padding(
-                padding: const EdgeInsets.fromLTRB(24, 12, 24, 20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: contentChildren,
-                ),
-              );
-            },
+              },
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
